@@ -10,6 +10,7 @@ import org.springframework.web.bind.annotation.RestController;
 import pl.codelobby.lobby.dto.LobbyRunRequest;
 import pl.codelobby.lobby.dto.LobbyRunResponse;
 import pl.codelobby.lobby.dto.LobbyWorkspaceResponse;
+import pl.codelobby.task.JavaMethod;
 import pl.codelobby.task.JavaPublicTests;
 import pl.codelobby.task.ProgrammingLanguage;
 import pl.codelobby.task.TaskFileType;
@@ -23,13 +24,13 @@ import java.util.List;
 public class TaskPracticeController {
 
     // Bump this when the shipped starter files or public tests change.
-    private static final String VERSION = "practice-sum-v2-isolated";
+    private static final String VERSION = "practice-sum-v3-isolated";
     private static final List<PublicTest> PUBLIC_TESTS = List.of(
             new PublicTest("positive", "Liczby dodatnie", "[1, 2, 3]", "6"),
             new PublicTest("empty", "Pusta tablica", "[]", "0"));
     private static final JavaPublicTests SUITE = new JavaPublicTests("PublicTests",
             PUBLIC_TESTS.stream().map(PublicTest::testId).toList(),
-            new pl.codelobby.task.JavaMethod("Solution","sum",List.of("int[]"),"int"));
+            new JavaMethod("Solution", "sum", List.of("int[]"), "int"));
 
     private final RunnerClient runner;
     private final List<RunnerClient.SourceFile> files = List.of(
@@ -49,7 +50,7 @@ public class TaskPracticeController {
                 .map(file -> new LobbyWorkspaceResponse.File(file.path(), file.type(), file.content()))
                 .toList();
         return new PracticeWorkspace(VERSION, "Suma elementów",
-                "Napisz metodę, która zwraca sumę liczb całkowitych w tablicy. Dla pustej tablicy zwróć 0.",
+                "Uzupełnij statyczną metodę sum(int[] values), która zwraca sumę liczb. Dla pustej tablicy zwróć 0.",
                 ProgrammingLanguage.JAVA, visibleFiles, PUBLIC_TESTS);
     }
 
