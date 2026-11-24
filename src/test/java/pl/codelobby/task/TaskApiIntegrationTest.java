@@ -39,6 +39,7 @@ import java.util.HashSet;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 @SpringBootTest(properties = {"DB_PASSWORD=unused", "spring.jpa.open-in-view=false"})
@@ -136,6 +137,133 @@ class TaskApiIntegrationTest {
         long ownId = createTask(request(editLanguage("CPP")), otherToken);
         mvc.perform(get("/api/tasks/{id}/edit", ownId).header("Authorization", "Bearer " + otherToken))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.id").value(ownId));
+    }
+
+    @Test
+    void shouldReplaceTheAuthorsTaskContentAndFiles() throws Exception {
+        long id = createTask(request(editLanguage("JAVA") + "," + editLanguage("CPP")), token);
+        String updated = """
+                {"title":"Practice 2","description":"New description","difficulty":"EASY","languages":[%s]}
+                """.formatted(language("JAVA", "Solution.txt", "// updated"));
+
+        mvc.perform(put("/api/tasks/{id}", id).header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON).content(updated))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.id").value(id));
+
+        String response = mvc.perform(get("/api/tasks/{id}/edit", id).header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.title").value("Practice 2"))
+                .andExpect(jsonPath("$.description").value("New description"))
+                .andExpect(jsonPath("$.difficulty").value("EASY"))
+                .andReturn().getResponse().getContentAsString();
+        assertEquals(languageFiles("{\"languages\":[" + language("JAVA", "Solution.txt", "// updated") + "]}"),
+                languageFiles(response));
+        assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM task_languages", Long.class));
+        assertEquals(2, jdbc.queryForObject("SELECT count(*) FROM task_files", Long.class));
+    }
+
+    @Test
+    void shouldRejectUpdatesFromOtherUsersAndForUnknownTasksWithoutChanges() throws Exception {
+        long id = createTask(request(editLanguage("JAVA")), token);
+        var tasksBefore = jdbc.queryForList("SELECT * FROM tasks ORDER BY id");
+        var filesBefore = jdbc.queryForList("SELECT * FROM task_files ORDER BY id");
+        String body = request(language("JAVA", "main.txt", "// replaced"));
+        User other = users.saveAndFlush(new User("other@example.com", "test-hash"));
+
+        mvc.perform(put("/api/tasks/{id}", id).header("Authorization", "Bearer " + tokens.generateAccessToken(other))
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("TASK_ACCESS_DENIED"));
+        mvc.perform(put("/api/tasks/{id}", Long.MAX_VALUE).header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("TASK_NOT_FOUND"));
+        mvc.perform(put("/api/tasks/{id}", id).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isUnauthorized());
+
+        assertEquals(tasksBefore, jdbc.queryForList("SELECT * FROM tasks ORDER BY id"));
+        assertEquals(filesBefore, jdbc.queryForList("SELECT * FROM task_files ORDER BY id"));
+    }
+
+    @Test
+    void shouldRejectInvalidUpdatesWithoutPartialWrites() throws Exception {
+        long id = createTask(request(editLanguage("JAVA")), token);
+        var tasksBefore = jdbc.queryForList("SELECT * FROM tasks ORDER BY id");
+        var languagesBefore = jdbc.queryForList("SELECT * FROM task_languages ORDER BY id");
+        var filesBefore = jdbc.queryForList("SELECT * FROM task_files ORDER BY id");
+        String valid = language("JAVA", "main.txt", "");
+
+        for (var invalid : Map.of(
+                request(valid.replace("EDITABLE", "READ_ONLY")), "INVALID_TASK_FILES",
+                request(valid.replace("tests.txt", "MAIN.TXT")), "INVALID_TASK_FILES",
+                request(valid).replace("\"Practice\"", "\"\""), "VALIDATION_ERROR").entrySet()) {
+            mvc.perform(put("/api/tasks/{id}", id).header("Authorization", "Bearer " + token)
+                            .contentType(MediaType.APPLICATION_JSON).content(invalid.getKey()))
+                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value(invalid.getValue()));
+        }
+
+        assertEquals(tasksBefore, jdbc.queryForList("SELECT * FROM tasks ORDER BY id"));
+        assertEquals(languagesBefore, jdbc.queryForList("SELECT * FROM task_languages ORDER BY id"));
+        assertEquals(filesBefore, jdbc.queryForList("SELECT * FROM task_files ORDER BY id"));
+    }
+
+    String referencesLanguage(String references) {
+        return """
+                {"language":"JAVA","files":[
+                  {"path":"Solution.java","type":"EDITABLE","content":"class Solution {}"},
+                  {"path":"Helper.java","type":"READ_ONLY","content":"class Helper {}"},
+                  {"path":"tests.txt","type":"HIDDEN_TEST","content":"secret"}],
+                 "javaReferences":[%s]}
+                """.formatted(references);
+    }
+
+    String reference(String label, boolean anchor, String path, String content) {
+        return """
+                {"label":"%s","anchor":%s,"files":[{"path":"%s","content":"%s"}]}
+                """.formatted(label, anchor, path, content);
+    }
+
+    String editJson(long id) throws Exception {
+        return mvc.perform(get("/api/tasks/{id}/edit", id).header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk()).andReturn().getResponse()
+                .getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+    }
+
+    @Test
+    void shouldSaveTheTasksReferencesInOrderAndReplaceThemOnUpdate() throws Exception {
+        long id = createTask(request(referencesLanguage(String.join(",",
+                reference(" Słaby ", false, "Solution.java", "// slow"),
+                reference("Średni", true, "Solution.java", "// medium"),
+                reference("Dobry", false, "Solution.java", "// fast")))), token);
+
+        String json = editJson(id);
+        assertEquals(List.of("Słaby", "Średni", "Dobry"), JsonPath.read(json, "$.languages[0].javaReferences[*].label"));
+        assertEquals(List.of(false, true, false), JsonPath.read(json, "$.languages[0].javaReferences[*].anchor"));
+        assertEquals("// fast", JsonPath.read(json, "$.languages[0].javaReferences[2].files[0].content"));
+
+        mvc.perform(put("/api/tasks/{id}", id).header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(request(referencesLanguage(reference("Jedyny", true, "Solution.java", "// only")))))
+                .andExpect(status().isOk());
+        assertEquals(List.of("Jedyny"), JsonPath.read(editJson(id), "$.languages[0].javaReferences[*].label"));
+
+        mvc.perform(put("/api/tasks/{id}", id).header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON).content(request(language("JAVA", "Solution.java", ""))))
+                .andExpect(status().isOk());
+        assertFalse(editJson(id).contains("javaReferences"));
+    }
+
+    @Test
+    void shouldRejectReferencesWithoutOneAnchorOrOutsideTheEditableFiles() throws Exception {
+        for (var references : List.of(
+                reference("Słaby", false, "Solution.java", "x"),
+                reference("A", true, "Solution.java", "x") + "," + reference("B", true, "Solution.java", "y"),
+                reference("A", true, "Helper.java", "x"),
+                reference("A", true, "Missing.java", "x"))) {
+            reject(request(referencesLanguage(references)), "INVALID_JAVA_REFERENCES");
+        }
+        reject(request(referencesLanguage(reference(" ", true, "Solution.java", "x"))), "VALIDATION_ERROR");
+        var six = new java.util.ArrayList<String>();
+        for (int index = 0; index < 6; index++) six.add(reference("R" + index, index == 0, "Solution.java", "x"));
+        reject(request(referencesLanguage(String.join(",", six))), "VALIDATION_ERROR");
     }
 
     @Test

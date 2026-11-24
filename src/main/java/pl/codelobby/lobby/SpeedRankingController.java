@@ -11,7 +11,6 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import pl.codelobby.common.error.ApiException;
-import pl.codelobby.lobby.dto.LobbyRunRequest;
 
 import java.util.List;
 
@@ -31,7 +30,7 @@ class SpeedRankingController {
 
     @PostMapping("/{taskId}/prepare")
     List<SpeedRanking.View> prepare(@AuthenticationPrincipal Jwt jwt, @PathVariable long lobbyId, @PathVariable long taskId,
-            @Valid @RequestBody LobbyRunRequest reference) {
+            @Valid @RequestBody SpeedRanking.Preparation reference) {
         long userId = userId(jwt);
         rankings.prepare(lobbyId, taskId, userId, reference);
         return rankings.list(lobbyId, userId);

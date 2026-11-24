@@ -14,6 +14,8 @@ import java.util.Set;
 @Table(name = "tasks")
 public class Task {
 
+    static final int MAX_TITLE_LENGTH = 200;
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
@@ -21,7 +23,7 @@ public class Task {
     @Column(name = "catalog_number", unique = true)
     private Integer catalogNumber;
 
-    @Column(nullable = false, length = 200)
+    @Column(nullable = false, length = MAX_TITLE_LENGTH)
     private String title;
 
     @Column(nullable = false, columnDefinition = "TEXT")
@@ -62,6 +64,13 @@ public class Task {
     )
     private Instant createdAt;
 
+    /**
+     * When the author deleted the task; null while it is in use. The row stays only because lobbies
+     * made with it point at it, so whatever reads tasks for people has to leave deleted ones out.
+     */
+    @Column(name = "deleted_at")
+    private Instant deletedAt;
+
     protected Task() {
     }
 
@@ -83,6 +92,18 @@ public class Task {
 
     public void addTag(Tag tag) {
         tags.add(tag);
+    }
+
+    /** Replaces the author-editable details; lobbies keep their own snapshots. */
+    public void updateDetails(String title, String description, TaskDifficulty difficulty) {
+        this.title = title;
+        this.description = description;
+        this.difficulty = difficulty;
+    }
+
+    /** Drops every language with its files; orphan removal deletes them on flush. */
+    public void clearLanguages() {
+        languages.clear();
     }
 
     public TaskLanguage addLanguage(
@@ -136,5 +157,13 @@ public class Task {
 
     public Instant getCreatedAt() {
         return createdAt;
+    }
+
+    public boolean isDeleted() {
+        return deletedAt != null;
+    }
+
+    void delete(Instant at) {
+        deletedAt = at;
     }
 }
