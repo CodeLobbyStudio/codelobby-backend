@@ -7,18 +7,21 @@ import pl.codelobby.auth.User;
 import pl.codelobby.common.error.ApiException;
 import pl.codelobby.lobby.dto.LobbyDetailsResponse;
 import pl.codelobby.lobby.dto.LobbyRunRequest;
+import pl.codelobby.lobby.dto.LobbyRunResponse;
+import pl.codelobby.lobby.dto.LobbySubmissionReview;
+import pl.codelobby.lobby.dto.LobbySubmissionSummary;
 import pl.codelobby.lobby.dto.LobbySummaryResponse;
 import pl.codelobby.lobby.dto.LobbyWorkspaceResponse;
 import pl.codelobby.task.JavaPublicTests;
 import pl.codelobby.task.ProgrammingLanguage;
 import pl.codelobby.task.TaskFileType;
 
-import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.Comparator;
-import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 @Service
 public class LobbyFlowService {
@@ -26,15 +29,21 @@ public class LobbyFlowService {
     private final LobbyRepository lobbyRepository;
     private final LobbyMemberRepository memberRepository;
     private final LobbyJoinCodeNormalizer joinCodeNormalizer;
+    private final LobbySubmissionRepository submissions;
+    private final LobbyTaskProgressRepository progress;
 
     public LobbyFlowService(
             LobbyRepository lobbyRepository,
             LobbyMemberRepository memberRepository,
-            LobbyJoinCodeNormalizer joinCodeNormalizer
+            LobbyJoinCodeNormalizer joinCodeNormalizer,
+            LobbySubmissionRepository submissions,
+            LobbyTaskProgressRepository progress
     ) {
         this.lobbyRepository = lobbyRepository;
         this.memberRepository = memberRepository;
         this.joinCodeNormalizer = joinCodeNormalizer;
+        this.submissions = submissions;
+        this.progress = progress;
     }
 
     @Transactional
@@ -51,7 +60,7 @@ public class LobbyFlowService {
         var existingMember = memberRepository.findByLobby_IdAndUser_Id(lobby.getId(), user.getId());
 
         if (existingMember.isPresent()) {
-            return toDetails(lobby, existingMember.get().getRole(), now);
+            return toDetails(lobby, existingMember.get().getRole(), user.getId(), now);
         }
 
         requireStatus(lobby, LobbyStatus.WAITING, now);
@@ -61,7 +70,7 @@ public class LobbyFlowService {
         }
 
         memberRepository.save(new LobbyMember(lobby, user, LobbyRole.PARTICIPANT));
-        return toDetails(lobby, LobbyRole.PARTICIPANT, now);
+        return toDetails(lobby, LobbyRole.PARTICIPANT, user.getId(), now);
     }
 
     @Transactional(readOnly = true)
@@ -81,7 +90,7 @@ public class LobbyFlowService {
     public LobbyDetailsResponse details(Long lobbyId, Long userId) {
         Lobby lobby = lobbyRepository.findById(lobbyId).orElseThrow(this::notFound);
         LobbyRole role = memberRole(lobby, userId);
-        return toDetails(lobby, role, Instant.now());
+        return toDetails(lobby, role, userId, Instant.now());
     }
 
     @Transactional
@@ -97,7 +106,7 @@ public class LobbyFlowService {
         }
 
         lobby.start(now);
-        return toDetails(lobby, LobbyRole.HOST, now);
+        return toDetails(lobby, LobbyRole.HOST, userId, now);
     }
 
     @Transactional
@@ -114,13 +123,27 @@ public class LobbyFlowService {
             lobby.finish(now);
         }
 
-        return toDetails(lobby, LobbyRole.HOST, now);
+        return toDetails(lobby, LobbyRole.HOST, userId, now);
     }
 
     @Transactional(readOnly = true)
     public LobbyWorkspaceResponse workspace(Long lobbyId, Long taskId, Long userId,
                                              ProgrammingLanguage language) {
-        LobbyTask task = activeTask(lobbyId, taskId, userId, language);
+        return workspace(lobbyId, taskId, userId, language, false);
+    }
+
+    @Transactional
+    public LobbyWorkspaceResponse openWorkspace(Long lobbyId, Long taskId, Long userId,
+                                                 ProgrammingLanguage language) {
+        return workspace(lobbyId, taskId, userId, language, true);
+    }
+
+    private LobbyWorkspaceResponse workspace(Long lobbyId, Long taskId, Long userId,
+                                             ProgrammingLanguage language, boolean recordOpen) {
+        var lobbyLookup = recordOpen ? lobbyRepository.findForUpdateById(lobbyId) : lobbyRepository.findById(lobbyId);
+        Lobby lobby = lobbyLookup.orElseThrow(this::notFound);
+        LobbyRole role = memberRole(lobby, userId);
+        LobbyTask task = availableTask(lobby, taskId, userId, language, Instant.now());
 
         List<LobbyWorkspaceResponse.File> files = languageFiles(task, language).stream()
                 .filter(file -> file.getType() == TaskFileType.EDITABLE || file.getType() == TaskFileType.READ_ONLY)
@@ -131,69 +154,141 @@ public class LobbyFlowService {
         List<LobbyWorkspaceResponse.PublicTest> publicTests = tests == null ? List.of()
                 : tests.testIds().stream().map(LobbyWorkspaceResponse.PublicTest::new).toList();
 
+        if (recordOpen && role == LobbyRole.PARTICIPANT) {
+            progress.markOpened(task.getId(), userId);
+        }
         return new LobbyWorkspaceResponse(taskId, task.versionId(language), task.getTitle(),
-                task.getDescription(), language, files, publicTests);
+                task.getDescription(), language, files, publicTests,
+                role == LobbyRole.PARTICIPANT && language == ProgrammingLanguage.JAVA);
     }
 
     @Transactional(readOnly = true)
     public RunnerClient.Run prepareRun(Long lobbyId, Long taskId, Long userId, LobbyRunRequest request) {
-        LobbyTask task = activeTask(lobbyId, taskId, userId, request.language());
+        Lobby lobby = lobbyRepository.findById(lobbyId).orElseThrow(this::notFound);
+        memberRole(lobby, userId);
+        LobbyTask task = availableTask(lobby, taskId, userId, request.language(), Instant.now());
+        return publicRun(task, request);
+    }
 
-        if (request.language() != ProgrammingLanguage.JAVA) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "RUN_LANGUAGE_UNSUPPORTED",
-                    "Public Run is currently available for Java only");
-        }
-
-        String versionId = task.versionId(request.language());
-        if (!versionId.equals(request.taskVersionId())) {
-            throw new ApiException(HttpStatus.CONFLICT, "TASK_VERSION_MISMATCH",
-                    "Reload the workspace before running tests");
-        }
-
-        JavaPublicTests tests = task.getJavaPublicTests();
-        if (tests == null) {
-            throw new ApiException(HttpStatus.CONFLICT, "PUBLIC_TESTS_NOT_CONFIGURED",
-                    "This task version does not have a public Java test configuration");
-        }
-
+    private RunnerClient.Run publicRun(LobbyTask task, LobbyRunRequest request) {
         List<RunnerClient.SourceFile> officialFiles = languageFiles(task, request.language()).stream()
                 .filter(file -> file.getType() != TaskFileType.HIDDEN_TEST)
                 .map(file -> new RunnerClient.SourceFile(file.getPath(), file.getType(), file.getContent()))
                 .toList();
 
-        Set<String> editablePaths = new HashSet<>();
-        for (var file : officialFiles) {
-            if (file.type() == TaskFileType.EDITABLE) {
-                editablePaths.add(file.path());
-            }
-        }
-
-        long submittedBytes = 0;
-        for (LobbyRunRequest.File file : request.files()) {
-            int size = file.content().getBytes(StandardCharsets.UTF_8).length;
-            submittedBytes += size;
-            if (!editablePaths.remove(file.path()) || !StandardCharsets.UTF_8.newEncoder().canEncode(file.content())
-                    || size > 131072 || submittedBytes > 1048576) {
-                throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_RUN_FILES",
-                        "Each submitted file must be a unique editable path within the size limits");
-            }
-        }
-
-        return new RunnerClient.Run(versionId, officialFiles, request.files(), tests);
+        return RunnerClient.Run.prepare(task.versionId(request.language()), officialFiles,
+                task.getJavaPublicTests(), request);
     }
 
-    private LobbyTask activeTask(Long lobbyId, Long taskId, Long userId, ProgrammingLanguage language) {
+    @Transactional
+    public LobbySubmissionSummary submit(Long lobbyId, Long taskId, Long userId, LobbyRunRequest request) {
+        // Use the same lock as finish so a submission cannot race the end of the session.
+        Lobby lobby = lobbyRepository.findForUpdateById(lobbyId).orElseThrow(this::notFound);
+        if (memberRole(lobby, userId) != LobbyRole.PARTICIPANT) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "LOBBY_PARTICIPANT_REQUIRED",
+                    "Only participants can submit solutions");
+        }
+        if (request.language() != ProgrammingLanguage.JAVA) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "RUN_LANGUAGE_UNSUPPORTED",
+                    "Submissions are currently available for Java only");
+        }
+
+        Instant now = Instant.now();
+        LobbyTask task = availableTask(lobby, taskId, userId, request.language(), now);
+        if (!task.versionId(request.language()).equals(request.taskVersionId())) {
+            throw new ApiException(HttpStatus.CONFLICT, "TASK_VERSION_MISMATCH",
+                    "Reload the workspace before submitting");
+        }
+
+        Set<String> editablePaths = languageFiles(task, request.language()).stream()
+                .filter(file -> file.getType() == TaskFileType.EDITABLE)
+                .map(LobbyTaskFile::getPath)
+                .collect(Collectors.toSet());
+        WorkspaceEdits.validate(editablePaths, request.files(), true);
+        var submission = submissions.save(new LobbySubmission(task, userId, now, request.files()));
+        return new LobbySubmissionSummary(submission.getId(), userId, taskId, task.getTitle(), now);
+    }
+
+    @Transactional(readOnly = true)
+    public List<LobbySubmissionSummary> listSubmissions(Long lobbyId, Long userId) {
+        requireReviewAccess(lobbyId, userId);
+        return submissions.summarize(lobbyId);
+    }
+
+    @Transactional(readOnly = true)
+    public List<LobbyRunRequest.File> submissionFiles(Long lobbyId, Long submissionId, Long userId) {
+        requireReviewAccess(lobbyId, userId);
+        return readSubmission(lobbyId, submissionId).getFiles();
+    }
+
+    @Transactional(readOnly = true)
+    public LobbySubmissionReview submissionReview(Long lobbyId, Long submissionId, Long userId) {
+        requireReviewAccess(lobbyId, userId);
+        var submission = readSubmission(lobbyId, submissionId);
+        return new LobbySubmissionReview(submission.getFiles(), submission.getPublicEvaluation());
+    }
+
+    @Transactional(readOnly = true)
+    public EvaluationRequest prepareSubmissionEvaluation(Long lobbyId, Long submissionId, Long userId) {
+        requireReviewAccess(lobbyId, userId);
+        var submission = readSubmission(lobbyId, submissionId);
+        if (submission.getPublicEvaluation() != null) {
+            return new EvaluationRequest(submission.getPublicEvaluation(), null);
+        }
+        var task = submission.getLobbyTask();
+        var language = ProgrammingLanguage.JAVA;
+        var request = new LobbyRunRequest(task.versionId(language), language, submission.getFiles());
+        return new EvaluationRequest(null, publicRun(task, request));
+    }
+
+    @Transactional
+    public LobbySubmissionReview.Evaluation storeSubmissionEvaluation(Long lobbyId, Long submissionId,
+                                                                       Long userId, LobbyRunResponse.Result result) {
+        requireReviewAccess(lobbyId, userId);
+        var submission = submissions.findForUpdate(submissionId, lobbyId).orElseThrow(this::submissionNotFound);
+        if (submission.getPublicEvaluation() == null) {
+            submission.savePublicEvaluation(new LobbySubmissionReview.Evaluation(result.status(),
+                    result.passedTests(), result.totalTests(), result.sandboxCpuTimeMs()));
+        }
+        return submission.getPublicEvaluation();
+    }
+
+    private LobbySubmission readSubmission(Long lobbyId, Long submissionId) {
+        return submissions.findByIdAndLobbyTask_Lobby_Id(submissionId, lobbyId).orElseThrow(this::submissionNotFound);
+    }
+
+    private ApiException submissionNotFound() {
+        return new ApiException(HttpStatus.NOT_FOUND, "SUBMISSION_NOT_FOUND", "Submission not found in this lobby");
+    }
+
+    record EvaluationRequest(LobbySubmissionReview.Evaluation existing, RunnerClient.Run run) {
+    }
+
+    private void requireReviewAccess(Long lobbyId, Long userId) {
         Lobby lobby = lobbyRepository.findById(lobbyId).orElseThrow(this::notFound);
-        memberRole(lobby, userId);
-        requireStatus(lobby, LobbyStatus.ACTIVE, Instant.now());
+        requireHost(lobby, userId);
+        LobbyStatus status = lobby.effectiveStatus(Instant.now());
+        if (status != LobbyStatus.FINISHED && status != LobbyStatus.CLOSED) {
+            throw new ApiException(HttpStatus.CONFLICT, "LOBBY_NOT_FINISHED",
+                    "Submissions are available to the host after the session");
+        }
+    }
+
+    private LobbyTask availableTask(Lobby lobby, Long taskId, Long userId, ProgrammingLanguage language, Instant now) {
+        requireStatus(lobby, LobbyStatus.ACTIVE, now);
 
         if (!lobby.getAllowedLanguages().contains(language)) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "LANGUAGE_NOT_ALLOWED", "Language is not allowed in this lobby");
         }
 
-        return lobby.getTasks().stream().filter(task -> taskId.equals(task.getTaskId())).findFirst()
+        LobbyTask task = lobby.getTasks().stream().filter(item -> taskId.equals(item.getTaskId())).findFirst()
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "LOBBY_TASK_NOT_FOUND",
                         "Task was not found in this lobby"));
+        if (submissions.existsByLobbyTaskAndUserId(task, userId)) {
+            throw new ApiException(HttpStatus.CONFLICT, "TASK_ALREADY_SUBMITTED",
+                    "The solution has already been submitted");
+        }
+        return task;
     }
 
     private List<LobbyTaskFile> languageFiles(LobbyTask task, ProgrammingLanguage language) {
@@ -224,19 +319,39 @@ public class LobbyFlowService {
         }
     }
 
-    private LobbyDetailsResponse toDetails(Lobby lobby, LobbyRole role, Instant now) {
-        List<LobbyDetailsResponse.Member> members = memberRepository.findAllByLobby_Id(lobby.getId()).stream()
+    private LobbyDetailsResponse toDetails(Lobby lobby, LobbyRole role, Long userId, Instant now) {
+        List<LobbyMember> orderedMembers = memberRepository.findAllByLobby_Id(lobby.getId()).stream()
                 .sorted(Comparator.comparing(LobbyMember::getId))
+                .toList();
+        List<LobbyDetailsResponse.Member> members = orderedMembers.stream()
                 .map(member -> new LobbyDetailsResponse.Member(member.getUser().getId(), member.getRole()))
                 .toList();
 
+        Set<Long> submitted = role == LobbyRole.PARTICIPANT
+                ? submissions.findSubmittedTaskIds(lobby.getId(), userId) : Set.of();
         List<LobbyDetailsResponse.Task> tasks = lobby.getTasks().stream()
-                .map(task -> new LobbyDetailsResponse.Task(task.getTaskId(), task.getTitle(), task.getPosition()))
+                .map(task -> new LobbyDetailsResponse.Task(task.getTaskId(), task.getTitle(), task.getPosition(),
+                        submitted.contains(task.getTaskId())))
                 .toList();
 
         return new LobbyDetailsResponse(lobby.getId(), lobby.getName(), lobby.getJoinCode(), lobby.getJoinUrl(),
                 lobby.effectiveStatus(now), role, lobby.getHost().getId(), lobby.getMaxParticipants(),
-                lobby.getDurationMinutes(), lobby.getStartedAt(), lobby.getEndsAt(), lobby.getAllowedLanguages(), members, tasks);
+                lobby.getDurationMinutes(), lobby.getStartedAt(), lobby.getEndsAt(), lobby.getAllowedLanguages(), members,
+                tasks, role == LobbyRole.HOST ? participantProgress(lobby.getId(), orderedMembers) : null);
+    }
+
+    private List<LobbyDetailsResponse.ParticipantProgress> participantProgress(Long lobbyId, List<LobbyMember> members) {
+        var byUser = progress.findForLobby(lobbyId);
+        return members.stream()
+                .filter(member -> member.getRole() == LobbyRole.PARTICIPANT)
+                .map(member -> {
+                    User user = member.getUser();
+                    String email = user.getEmail();
+                    String emailId = email.substring(0, email.lastIndexOf('@'));
+                    return new LobbyDetailsResponse.ParticipantProgress(
+                            user.getId(), emailId, byUser.getOrDefault(user.getId(), Map.of()));
+                })
+                .toList();
     }
 
     private ApiException notFound() {

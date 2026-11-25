@@ -21,6 +21,8 @@ import pl.codelobby.lobby.dto.JoinLobbyRequest;
 import pl.codelobby.lobby.dto.LobbyDetailsResponse;
 import pl.codelobby.lobby.dto.LobbyRunRequest;
 import pl.codelobby.lobby.dto.LobbyRunResponse;
+import pl.codelobby.lobby.dto.LobbySubmissionReview;
+import pl.codelobby.lobby.dto.LobbySubmissionSummary;
 import pl.codelobby.lobby.dto.LobbySummaryResponse;
 import pl.codelobby.lobby.dto.LobbyWorkspaceResponse;
 import pl.codelobby.task.ProgrammingLanguage;
@@ -124,6 +126,16 @@ public class LobbyController {
         return lobbyFlowService.workspace(lobbyId, taskId, getAuthenticatedUser(jwt).getId(), language);
     }
 
+    @PostMapping("/{lobbyId}/tasks/{taskId}/workspace")
+    public LobbyWorkspaceResponse openWorkspace(
+            @AuthenticationPrincipal Jwt jwt,
+            @PathVariable Long lobbyId,
+            @PathVariable Long taskId,
+            @RequestParam(defaultValue = "JAVA") ProgrammingLanguage language
+    ) {
+        return lobbyFlowService.openWorkspace(lobbyId, taskId, getAuthenticatedUser(jwt).getId(), language);
+    }
+
     @PostMapping("/{lobbyId}/tasks/{taskId}/run")
     public LobbyRunResponse run(
             @AuthenticationPrincipal Jwt jwt,
@@ -133,6 +145,50 @@ public class LobbyController {
     ) {
         var run = lobbyFlowService.prepareRun(lobbyId, taskId, getAuthenticatedUser(jwt).getId(), request);
         return runnerClient.run(run);
+    }
+
+    @PostMapping("/{lobbyId}/tasks/{taskId}/submission")
+    public ResponseEntity<LobbySubmissionSummary> submit(
+            @AuthenticationPrincipal Jwt jwt,
+            @PathVariable Long lobbyId,
+            @PathVariable Long taskId,
+            @Valid @RequestBody LobbyRunRequest request
+    ) {
+        var solution = lobbyFlowService.submit(lobbyId, taskId, getAuthenticatedUser(jwt).getId(), request);
+        return ResponseEntity.status(HttpStatus.CREATED).body(solution);
+    }
+
+    @GetMapping("/{lobbyId}/submissions")
+    public List<LobbySubmissionSummary> listSubmissions(@AuthenticationPrincipal Jwt jwt, @PathVariable Long lobbyId) {
+        return lobbyFlowService.listSubmissions(lobbyId, getAuthenticatedUser(jwt).getId());
+    }
+
+    @GetMapping("/{lobbyId}/submissions/{submissionId}")
+    public List<LobbyRunRequest.File> submissionFiles(
+            @AuthenticationPrincipal Jwt jwt,
+            @PathVariable Long lobbyId,
+            @PathVariable Long submissionId
+    ) {
+        return lobbyFlowService.submissionFiles(lobbyId, submissionId, getAuthenticatedUser(jwt).getId());
+    }
+
+    @GetMapping("/{lobbyId}/submissions/{submissionId}/review")
+    public LobbySubmissionReview submissionReview(@AuthenticationPrincipal Jwt jwt, @PathVariable Long lobbyId,
+                                                   @PathVariable Long submissionId) {
+        return lobbyFlowService.submissionReview(lobbyId, submissionId, getAuthenticatedUser(jwt).getId());
+    }
+
+    @PostMapping("/{lobbyId}/submissions/{submissionId}/evaluation")
+    public LobbySubmissionReview.Evaluation evaluateSubmission(@AuthenticationPrincipal Jwt jwt,
+                                                                @PathVariable Long lobbyId,
+                                                                @PathVariable Long submissionId) {
+        Long userId = getAuthenticatedUser(jwt).getId();
+        var evaluation = lobbyFlowService.prepareSubmissionEvaluation(lobbyId, submissionId, userId);
+        if (evaluation.existing() != null) {
+            return evaluation.existing();
+        }
+        var result = runnerClient.run(evaluation.run()).result();
+        return lobbyFlowService.storeSubmissionEvaluation(lobbyId, submissionId, userId, result);
     }
 
     private User getAuthenticatedUser(Jwt jwt) {

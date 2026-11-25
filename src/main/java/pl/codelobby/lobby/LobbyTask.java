@@ -48,6 +48,10 @@ public class LobbyTask {
     protected LobbyTask() {
     }
 
+    Long getId() {
+        return id;
+    }
+
     Long getTaskId() {
         return task.getId();
     }

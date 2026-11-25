@@ -22,6 +22,7 @@ public interface LobbyMemberRepository
 
     long countByLobby_Id(Long lobbyId);
 
+    @EntityGraph(attributePaths = "user")
     List<LobbyMember> findAllByLobby_Id(Long lobbyId);
 
     @EntityGraph(attributePaths = "lobby")
