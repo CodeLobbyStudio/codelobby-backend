@@ -38,6 +38,10 @@ public class TaskLanguage {
         @Column(name = "java_hidden_tests", columnDefinition = "jsonb")
         private JavaPublicTests javaHiddenTests;
 
+        @JdbcTypeCode(SqlTypes.JSON)
+        @Column(name = "java_references", columnDefinition = "jsonb")
+        private List<JavaReference> javaReferences;
+
         @OneToMany(
                 mappedBy = "taskLanguage",
                 cascade = CascadeType.ALL,
@@ -100,5 +104,14 @@ public class TaskLanguage {
 
         public List<TaskFile> getFiles() {
                 return List.copyOf(files);
+        }
+
+        /** The speed-ranking reference solutions, in the author's order; empty when there are none. */
+        public List<JavaReference> getJavaReferences() {
+                return javaReferences == null ? List.of() : List.copyOf(javaReferences);
+        }
+
+        void configureJavaReferences(List<JavaReference> references) {
+                javaReferences = references.isEmpty() ? null : List.copyOf(references);
         }
 }

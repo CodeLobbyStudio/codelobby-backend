@@ -4,6 +4,7 @@ import jakarta.persistence.*;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 import pl.codelobby.task.JavaPublicTests;
+import pl.codelobby.task.JavaReference;
 import pl.codelobby.task.ProgrammingLanguage;
 import pl.codelobby.task.Task;
 import pl.codelobby.task.TaskFile;
@@ -49,6 +50,10 @@ public class LobbyTask {
     @Column(name = "java_hidden_tests", columnDefinition = "jsonb")
     private JavaPublicTests javaHiddenTests;
 
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "java_references", columnDefinition = "jsonb")
+    private List<JavaReference> javaReferences;
+
     protected LobbyTask() {
     }
 
@@ -84,6 +89,11 @@ public class LobbyTask {
         return javaHiddenTests;
     }
 
+    /** The task's speed-ranking references as they were when the lobby was created. */
+    List<JavaReference> getJavaReferences() {
+        return javaReferences == null ? List.of() : List.copyOf(javaReferences);
+    }
+
     List<LobbyTaskFile> getFiles() {
         return List.copyOf(files);
     }
@@ -105,6 +115,8 @@ public class LobbyTask {
             if (language == ProgrammingLanguage.JAVA) {
                 javaPublicTests = taskLanguage.getJavaPublicTests();
                 javaHiddenTests = taskLanguage.getJavaHiddenTests();
+                var references = taskLanguage.getJavaReferences();
+                javaReferences = references.isEmpty() ? null : references;
             }
 
             for (TaskFile file : taskLanguage.getFiles()) {
