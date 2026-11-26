@@ -34,6 +34,10 @@ public class TaskLanguage {
         @Column(name = "java_public_tests", columnDefinition = "jsonb")
         private JavaPublicTests javaPublicTests;
 
+        @JdbcTypeCode(SqlTypes.JSON)
+        @Column(name = "java_hidden_tests", columnDefinition = "jsonb")
+        private JavaPublicTests javaHiddenTests;
+
         @OneToMany(
                 mappedBy = "taskLanguage",
                 cascade = CascadeType.ALL,
@@ -84,6 +88,14 @@ public class TaskLanguage {
 
         void configureJavaPublicTests(JavaPublicTests tests) {
                 javaPublicTests = new JavaPublicTests(tests.mainClass(), List.copyOf(tests.testIds()));
+        }
+
+        public JavaPublicTests getJavaHiddenTests() {
+                return javaHiddenTests;
+        }
+
+        void configureJavaHiddenTests(JavaPublicTests tests) {
+                javaHiddenTests = new JavaPublicTests(tests.mainClass(), List.copyOf(tests.testIds()));
         }
 
         public List<TaskFile> getFiles() {

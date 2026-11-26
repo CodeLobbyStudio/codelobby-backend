@@ -8,6 +8,7 @@ import java.util.List;
 public record TaskLanguageResponse(
         ProgrammingLanguage language,
         List<TaskFileResponse> files,
-        JavaPublicTests javaPublicTests
+        JavaPublicTests javaPublicTests,
+        JavaPublicTests javaHiddenTests
 ) {
 }
