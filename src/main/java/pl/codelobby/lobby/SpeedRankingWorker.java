@@ -40,11 +40,13 @@ class SpeedRankingWorker {
             store.save(claim, SpeedRanking.Result.unavailable("NO_ACCEPTED_SOLUTIONS"), false, 0);
             return;
         }
-        var request = new SpeedRanking.Request(claim.jobId(), new SpeedRanking.Frozen(claim.reference(), claim.suites()), entrants);
+        var request = new SpeedRanking.Request(claim.jobId(), new SpeedRanking.Frozen(claim.reference(), claim.suites()),
+                entrants, claim.variants());
         try {
             var reply = runner.exchange(request, claim.acknowledged());
             var ids = entrants.stream().map(SpeedRanking.Entrant::submissionId).collect(Collectors.toSet());
-            if (reply == null || !request.id().equals(reply.id()) || (reply.result() != null && !reply.result().valid(ids))) {
+            if (reply == null || !request.id().equals(reply.id())
+                    || (reply.result() != null && !reply.result().valid(ids, claim.variants().keySet()))) {
                 store.save(claim, SpeedRanking.Result.unavailable("RANKING_INVALID_RESPONSE"), false, 0);
                 return;
             }
@@ -53,7 +55,10 @@ class SpeedRankingWorker {
             int status = failure.getStatusCode().value();
             if (status == 404 && claim.acknowledged()) {
                 store.save(claim, null, false, 5);
-            } else if (status == 429 || status >= 500) {
+            } else if (status == 429 || status == 503) {
+                // The Runner is busy: release the lease and come back when it says, not a failure.
+                store.save(claim, null, claim.acknowledged(), RunnerSubmissionClient.retryAfter(failure, 10, 60));
+            } else if (status >= 500) {
                 store.save(claim, null, claim.acknowledged(), 5);
             } else {
                 store.save(claim, SpeedRanking.Result.unavailable("RANKING_INPUT_REJECTED"), false, 0);
