@@ -1,0 +1,74 @@
+package pl.codelobby.lobby;
+
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.MediaType;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
+import org.springframework.stereotype.Component;
+import org.springframework.web.client.ResourceAccessException;
+import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
+import org.springframework.web.client.RestClientResponseException;
+import pl.codelobby.lobby.dto.SubmissionGrade;
+
+import java.net.http.HttpClient;
+import java.time.Duration;
+
+@Component
+class RunnerSubmissionClient {
+    private final RestClient client;
+    private final String key;
+
+    RunnerSubmissionClient(@Value("${app.runner.base-url}") String baseUrl,
+                           @Value("${app.runner.internal-key}") String key) {
+        var factory = new JdkClientHttpRequestFactory(HttpClient.newBuilder()
+                .connectTimeout(Duration.ofSeconds(3)).build());
+        factory.setReadTimeout(Duration.ofSeconds(5));
+        client = RestClient.builder().baseUrl(baseUrl).requestFactory(factory).build();
+        this.key = key;
+    }
+
+    SubmissionGrade exchange(RunnerSubmission.Request request, boolean acknowledged) {
+        if (key.length() < 32) throw new Failure("RUNNER_CONFIGURATION_ERROR", false, 5);
+        try {
+            var call = acknowledged ? client.get().uri("/internal/v1/evaluation-jobs/{id}", request.submissionId())
+                    : client.post().uri("/internal/v1/evaluation-jobs").contentType(MediaType.APPLICATION_JSON).body(request);
+            var job = call.header("X-CodeLobby-Internal-Key", key).accept(MediaType.APPLICATION_JSON)
+                    .retrieve().body(RunnerSubmission.Job.class);
+            if (job == null) throw new IllegalArgumentException("Empty Runner job");
+            return job.sanitized(request);
+        } catch (RestClientResponseException exception) {
+            int status = exception.getStatusCode().value();
+            if (status == 429) {
+                int delay = 5;
+                try { delay = Integer.parseInt(exception.getResponseHeaders().getFirst("Retry-After")); }
+                catch (RuntimeException ignored) { /* Default backoff also handles a missing header. */ }
+                throw new Failure("RUNNER_BUSY", true, Math.clamp(delay, 1, 30));
+            }
+            if (status >= 500) throw new Failure("RUNNER_UNAVAILABLE", true, 5);
+            throw new Failure(switch (status) {
+                case 401, 403 -> "RUNNER_CONFIGURATION_ERROR";
+                case 404 -> "RUNNER_JOB_LOST";
+                case 409 -> "RUNNER_SUBMISSION_CONFLICT";
+                default -> "RUNNER_INPUT_REJECTED";
+            }, false, 5);
+        } catch (ResourceAccessException exception) {
+            // A timed-out POST may have registered the job. Retry the same frozen ID and payload.
+            throw new Failure("RUNNER_UNAVAILABLE", true, 5);
+        } catch (RestClientException | IllegalArgumentException exception) {
+            throw new Failure("RUNNER_INVALID_RESPONSE", false, 5);
+        }
+    }
+
+    static final class Failure extends RuntimeException {
+        final String code;
+        final boolean retryable;
+        final int retrySeconds;
+
+        Failure(String code, boolean retryable, int retrySeconds) {
+            super(code);
+            this.code = code;
+            this.retryable = retryable;
+            this.retrySeconds = retrySeconds;
+        }
+    }
+}
