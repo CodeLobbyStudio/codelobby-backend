@@ -48,6 +48,10 @@ class LobbySubmission {
         return id;
     }
 
+    Long getUserId() {
+        return userId;
+    }
+
     LobbyTask getLobbyTask() {
         return lobbyTask;
     }

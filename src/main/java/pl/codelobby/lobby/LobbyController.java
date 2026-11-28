@@ -25,6 +25,7 @@ import pl.codelobby.lobby.dto.LobbySubmissionReview;
 import pl.codelobby.lobby.dto.LobbySubmissionSummary;
 import pl.codelobby.lobby.dto.LobbySummaryResponse;
 import pl.codelobby.lobby.dto.LobbyWorkspaceResponse;
+import pl.codelobby.lobby.dto.SubmissionGrade;
 import pl.codelobby.task.ProgrammingLanguage;
 
 import java.util.List;
@@ -193,6 +194,26 @@ public class LobbyController {
 
     private User getAuthenticatedUser(Jwt jwt) {
         return userRepository.findById(getUserId(jwt)).orElseThrow(this::invalidToken);
+    }
+
+    @GetMapping("/{lobbyId}/submissions/{submissionId}/grading")
+    public SubmissionGrade submissionGrade(@AuthenticationPrincipal Jwt jwt, @PathVariable Long lobbyId,
+                                            @PathVariable Long submissionId) {
+        return lobbyFlowService.submissionGrade(lobbyId, submissionId, getAuthenticatedUser(jwt).getId());
+    }
+
+    @PostMapping("/{lobbyId}/submissions/{submissionId}/grading")
+    public ResponseEntity<SubmissionGrade> startSubmissionGrading(@AuthenticationPrincipal Jwt jwt,
+            @PathVariable Long lobbyId, @PathVariable Long submissionId) {
+        return ResponseEntity.accepted().body(lobbyFlowService.startSubmissionGrading(
+                lobbyId, submissionId, getAuthenticatedUser(jwt).getId(), false));
+    }
+
+    @PostMapping("/{lobbyId}/submissions/{submissionId}/grading/retry")
+    public ResponseEntity<SubmissionGrade> retrySubmissionGrading(@AuthenticationPrincipal Jwt jwt,
+            @PathVariable Long lobbyId, @PathVariable Long submissionId) {
+        return ResponseEntity.accepted().body(lobbyFlowService.startSubmissionGrading(
+                lobbyId, submissionId, getAuthenticatedUser(jwt).getId(), true));
     }
 
     private Long getUserId(Jwt jwt) {

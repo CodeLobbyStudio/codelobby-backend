@@ -12,6 +12,7 @@ import pl.codelobby.lobby.dto.LobbySubmissionReview;
 import pl.codelobby.lobby.dto.LobbySubmissionSummary;
 import pl.codelobby.lobby.dto.LobbySummaryResponse;
 import pl.codelobby.lobby.dto.LobbyWorkspaceResponse;
+import pl.codelobby.lobby.dto.SubmissionGrade;
 import pl.codelobby.task.JavaPublicTests;
 import pl.codelobby.task.ProgrammingLanguage;
 import pl.codelobby.task.TaskFileType;
@@ -31,19 +32,22 @@ public class LobbyFlowService {
     private final LobbyJoinCodeNormalizer joinCodeNormalizer;
     private final LobbySubmissionRepository submissions;
     private final LobbyTaskProgressRepository progress;
+    private final SubmissionGradeStore grades;
 
     public LobbyFlowService(
             LobbyRepository lobbyRepository,
             LobbyMemberRepository memberRepository,
             LobbyJoinCodeNormalizer joinCodeNormalizer,
             LobbySubmissionRepository submissions,
-            LobbyTaskProgressRepository progress
+            LobbyTaskProgressRepository progress,
+            SubmissionGradeStore grades
     ) {
         this.lobbyRepository = lobbyRepository;
         this.memberRepository = memberRepository;
         this.joinCodeNormalizer = joinCodeNormalizer;
         this.submissions = submissions;
         this.progress = progress;
+        this.grades = grades;
     }
 
     @Transactional
@@ -206,6 +210,7 @@ public class LobbyFlowService {
                 .collect(Collectors.toSet());
         WorkspaceEdits.validate(editablePaths, request.files(), true);
         var submission = submissions.save(new LobbySubmission(task, userId, now, request.files()));
+        grades.enqueue(submission.getId(), task, submission.getFiles());
         return new LobbySubmissionSummary(submission.getId(), userId, taskId, task.getTitle(), now);
     }
 
@@ -255,6 +260,29 @@ public class LobbyFlowService {
 
     private LobbySubmission readSubmission(Long lobbyId, Long submissionId) {
         return submissions.findByIdAndLobbyTask_Lobby_Id(submissionId, lobbyId).orElseThrow(this::submissionNotFound);
+    }
+
+    @Transactional(readOnly = true)
+    public SubmissionGrade submissionGrade(Long lobbyId, Long submissionId, Long userId) {
+        Lobby lobby = lobbyRepository.findById(lobbyId).orElseThrow(this::notFound);
+        LobbyRole role = memberRole(lobby, userId);
+        var submission = readSubmission(lobbyId, submissionId);
+        if (role != LobbyRole.HOST && !submission.getUserId().equals(userId)) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "SUBMISSION_ACCESS_DENIED", "Submission belongs to another user");
+        }
+        return grades.find(submissionId).orElse(null);
+    }
+
+    @Transactional
+    public SubmissionGrade startSubmissionGrading(Long lobbyId, Long submissionId, Long userId, boolean retry) {
+        requireReviewAccess(lobbyId, userId);
+        var submission = submissions.findForUpdate(submissionId, lobbyId).orElseThrow(this::submissionNotFound);
+        grades.enqueue(submissionId, submission.getLobbyTask(), submission.getFiles());
+        var grade = grades.find(submissionId).orElseThrow();
+        if (retry && grade.state() == SubmissionGrade.State.FAILED && grade.error().retryable()) {
+            grades.retry(submissionId);
+        }
+        return grades.find(submissionId).orElseThrow();
     }
 
     private ApiException submissionNotFound() {
