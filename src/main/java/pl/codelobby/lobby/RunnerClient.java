@@ -176,6 +176,7 @@ public class RunnerClient {
                 }
             }
             WorkspaceEdits.validate(editablePaths, request.files(), false);
+            WorkspaceEdits.validateEffectiveSize(taskFiles, request.files());
             return new Run(versionId, taskFiles, request.files(), tests);
         }
     }

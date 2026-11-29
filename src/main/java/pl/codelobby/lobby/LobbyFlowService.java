@@ -209,6 +209,9 @@ public class LobbyFlowService {
                 .map(LobbyTaskFile::getPath)
                 .collect(Collectors.toSet());
         WorkspaceEdits.validate(editablePaths, request.files(), true);
+        WorkspaceEdits.validateEffectiveSize(languageFiles(task, request.language()).stream()
+                .map(file -> new RunnerClient.SourceFile(file.getPath(), file.getType(), file.getContent())).toList(),
+                request.files());
         var submission = submissions.save(new LobbySubmission(task, userId, now, request.files()));
         grades.enqueue(submission.getId(), task, submission.getFiles());
         return new LobbySubmissionSummary(submission.getId(), userId, taskId, task.getTitle(), now);
