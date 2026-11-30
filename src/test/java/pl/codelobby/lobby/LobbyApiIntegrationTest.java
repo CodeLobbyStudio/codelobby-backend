@@ -123,6 +123,29 @@ class LobbyApiIntegrationTest {
     }
 
     @Test
+    void showsTheWaitingRoomToTwoParticipantsAndRejectsLateOrUnknownJoins() throws Exception {
+        long id = create("[" + first + "]", 3, 5);
+        String code = flow.details(id, host.getId()).joinCode();
+        join(studentToken, code).andExpect(status().isOk());
+        join(outsiderToken, code).andExpect(status().isOk());
+        for (String token : List.of(hostToken, studentToken, outsiderToken)) {
+            String json = mvc.perform(get("/api/lobbies/{id}", id).header("Authorization", "Bearer " + token))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.members.length()").value(3))
+                    .andExpect(jsonPath("$.tasks[0].taskId").value(first))
+                    .andReturn().getResponse().getContentAsString();
+            for (String secret : List.of("password", "private-source-913", "HiddenTests.java")) assertFalse(json.contains(secret));
+        }
+        User late = users.saveAndFlush(new User("late-api@example.test", "hash"));
+        String lateToken = jwt.generateAccessToken(late);
+        join(lateToken, code.equals("ZZZZZZZZ") ? "YYYYYYYY" : "ZZZZZZZZ").andExpect(status().isNotFound());
+        flow.start(id, host.getId());
+        join(lateToken, code).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("LOBBY_NOT_WAITING"));
+        mvc.perform(get("/api/lobbies/{id}", id)).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/lobbies/{id}", Long.MAX_VALUE).header("Authorization", "Bearer " + hostToken))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
     void concurrentJoinsCannotClaimTheSameLastSeat() throws Exception {
         long id = create("[" + first + "]", 2, 5);
         String code = flow.details(id, host.getId()).joinCode();
