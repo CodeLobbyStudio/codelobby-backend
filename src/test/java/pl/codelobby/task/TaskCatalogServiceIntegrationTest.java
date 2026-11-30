@@ -7,6 +7,7 @@ import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
+import pl.codelobby.task.dto.TaskSummaryResponse;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 
@@ -32,25 +33,25 @@ class TaskCatalogServiceIntegrationTest extends TaskIntegrationTestSupport {
     @NullSource
     @ValueSource(strings = {"", " ", "   ", "\t\n"})
     void shouldListOnlyOfficialTasksForEmptyQuery(String query) {
-        Page<Task> result = catalog.search(query, BY_NUMBER);
+        Page<TaskSummaryResponse> result = catalog.search(query, BY_NUMBER);
         assertThat(result.getTotalElements()).isEqualTo(3);
-        assertThat(result.getContent()).extracting(Task::getCatalogNumber).containsExactly(7, 42, 142);
+        assertThat(result.getContent()).extracting(TaskSummaryResponse::catalogNumber).containsExactly(7, 42, 142);
         assertOfficial(result);
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"42", " 42 ", "00042", "\t42\n"})
     void shouldSearchExactCatalogNumberRatherThanTitleOrNumberSubstring(String query) {
-        Page<Task> result = catalog.search(query, BY_NUMBER);
-        assertThat(result.getContent()).extracting(Task::getCatalogNumber).containsExactly(42);
+        Page<TaskSummaryResponse> result = catalog.search(query, BY_NUMBER);
+        assertThat(result.getContent()).extracting(TaskSummaryResponse::catalogNumber).containsExactly(42);
         assertOfficial(result);
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"binary", "BiNaRy", "  BINARY  ", "inary"})
     void shouldSearchTitleFragmentIgnoringCaseAndOuterWhitespace(String query) {
-        Page<Task> result = catalog.search(query, BY_NUMBER);
-        assertThat(result.getContent()).extracting(Task::getCatalogNumber).containsExactly(7, 42);
+        Page<TaskSummaryResponse> result = catalog.search(query, BY_NUMBER);
+        assertThat(result.getContent()).extracting(TaskSummaryResponse::catalogNumber).containsExactly(7, 42);
         assertOfficial(result);
     }
 
@@ -58,19 +59,20 @@ class TaskCatalogServiceIntegrationTest extends TaskIntegrationTestSupport {
     @ValueSource(strings = {"999", "missing title", "2147483648", "99999999999999999999999999999999999999999"})
     void shouldReturnEmptyPageForMissingQueryOrNumberOutsideIntegerRange(String query) {
         PageRequest pageable = PageRequest.of(2, 2, Sort.by("title"));
-        Page<Task> result = catalog.search(query, pageable);
+        Page<TaskSummaryResponse> result = catalog.search(query, pageable);
         assertThat(result.getContent()).isEmpty();
         assertThat(result.getTotalElements()).isZero();
-        assertThat(result.getPageable()).isEqualTo(pageable);
+        assertThat(result.getNumber()).isEqualTo(pageable.getPageNumber());
+        assertThat(result.getSize()).isEqualTo(pageable.getPageSize());
     }
 
     @Test
-    void shouldApplySortingAndPaginationToWholeCatalog() {
+    void shouldUseStableCatalogOrderRegardlessOfRequestedSort() {
         Sort sort = Sort.by(Sort.Direction.DESC, "catalogNumber");
-        Page<Task> first = catalog.search(null, PageRequest.of(0, 2, sort));
-        Page<Task> second = catalog.search(null, PageRequest.of(1, 2, sort));
-        assertThat(first.getContent()).extracting(Task::getCatalogNumber).containsExactly(142, 42);
-        assertThat(second.getContent()).extracting(Task::getCatalogNumber).containsExactly(7);
+        Page<TaskSummaryResponse> first = catalog.search(null, PageRequest.of(0, 2, sort));
+        Page<TaskSummaryResponse> second = catalog.search(null, PageRequest.of(1, 2, sort));
+        assertThat(first.getContent()).extracting(TaskSummaryResponse::catalogNumber).containsExactly(7, 42);
+        assertThat(second.getContent()).extracting(TaskSummaryResponse::catalogNumber).containsExactly(142);
         assertThat(first.getTotalElements()).isEqualTo(3);
         assertThat(first.getTotalPages()).isEqualTo(2);
         assertThat(first.hasNext()).isTrue();
@@ -81,19 +83,20 @@ class TaskCatalogServiceIntegrationTest extends TaskIntegrationTestSupport {
     }
 
     @Test
-    void shouldApplySortingAndPaginationToTextSearch() {
+    void shouldPaginateRankedTextSearchRegardlessOfRequestedSort() {
         Sort sort = Sort.by(Sort.Direction.DESC, "catalogNumber");
-        Page<Task> first = catalog.search("binary", PageRequest.of(0, 1, sort));
-        Page<Task> second = catalog.search("binary", PageRequest.of(1, 1, sort));
-        assertThat(first.getContent()).extracting(Task::getCatalogNumber).containsExactly(42);
-        assertThat(second.getContent()).extracting(Task::getCatalogNumber).containsExactly(7);
+        Page<TaskSummaryResponse> first = catalog.search("binary", PageRequest.of(0, 1, sort));
+        Page<TaskSummaryResponse> second = catalog.search("binary", PageRequest.of(1, 1, sort));
+        assertThat(first.getContent()).extracting(TaskSummaryResponse::catalogNumber).containsExactly(7);
+        assertThat(second.getContent()).extracting(TaskSummaryResponse::catalogNumber).containsExactly(42);
         assertThat(first.getTotalElements()).isEqualTo(2);
         assertThat(first.getTotalPages()).isEqualTo(2);
         assertOfficial(first);
         assertOfficial(second);
     }
 
-    private static void assertOfficial(Page<Task> result) {
-        assertThat(result.getContent()).allSatisfy(task -> assertThat(task.getType()).isEqualTo(TaskType.OFFICIAL));
+    private void assertOfficial(Page<TaskSummaryResponse> result) {
+        assertThat(result.getContent()).allSatisfy(summary ->
+                assertThat(tasks.findById(summary.id()).orElseThrow().getType()).isEqualTo(TaskType.OFFICIAL));
     }
 }
