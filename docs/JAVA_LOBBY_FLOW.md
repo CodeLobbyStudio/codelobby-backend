@@ -5,7 +5,7 @@
 1. Uruchom PostgreSQL z repozytorium codelobby-infra. Backend używa lokalnie portu 55433, a aplikacja HTTP portu 8080.
 2. Uruchom Judge0 1.2.0 i codelobby-runner z włączonym Submit (`RUNNER_SUBMIT_ENABLED=true`) zgodnie z [instrukcją Runnera](https://github.com/CodeLobbyStudio/codelobby-runner#internal-run-endpoint). Udostępnij runnerowi i backendowi ten sam CODELOBBY_INTERNAL_KEY. Klucz ma co najmniej 32 znaki i należy do środowiska obu usług.
 3. Uruchom backend z DB_PASSWORD i JWT_SECRET_BASE64 zgodnie z głównym README. Jeśli Runner ma inny lokalny adres, ustaw RUNNER_BASE_URL. Domyślny adres to http://127.0.0.1:8081.
-4. Przełącz `codelobby-web` na `feat/14-java-submission-review` ([PR #32](https://github.com/CodeLobbyStudio/codelobby-web/pull/32)), uruchom `npm ci` i `npm run dev`, a następnie otwórz <http://localhost:5173>. Domyślny proxy Vite kieruje `/api` do `http://localhost:8080`. Ustaw `API_PROXY_TARGET`, jeśli backend działa pod innym adresem. Użyj dwóch profili przeglądarki i dwóch kont.
+4. Użyj `main` w `codelobby-web` (zmiany z [PR #32](https://github.com/CodeLobbyStudio/codelobby-web/pull/32) są scalone), uruchom `npm ci` i `npm run dev`, a następnie otwórz <http://localhost:5173>. Domyślny proxy Vite kieruje `/api` do `http://localhost:8080`. Ustaw `API_PROXY_TARGET`, jeśli backend działa pod innym adresem. Użyj dwóch profili przeglądarki i dwóch kont.
 
 ## Przejście w przeglądarce
 
