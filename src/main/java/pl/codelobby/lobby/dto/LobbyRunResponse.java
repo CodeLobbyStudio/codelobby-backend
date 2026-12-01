@@ -9,7 +9,8 @@ public record LobbyRunResponse(
         String taskVersionId,
         Result result
 ) {
-    public record Result(Verdict status, int passedTests, int totalTests, List<Test> testResults) {
+    public record Result(Verdict status, int passedTests, int totalTests, List<Test> testResults,
+                         Double sandboxCpuTimeMs) {
     }
 
     public record Test(

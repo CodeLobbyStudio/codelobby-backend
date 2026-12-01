@@ -45,7 +45,15 @@ public class LobbyTask {
     @Column(name = "java_public_tests", columnDefinition = "jsonb")
     private JavaPublicTests javaPublicTests;
 
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "java_hidden_tests", columnDefinition = "jsonb")
+    private JavaPublicTests javaHiddenTests;
+
     protected LobbyTask() {
+    }
+
+    Long getId() {
+        return id;
     }
 
     Long getTaskId() {
@@ -72,6 +80,10 @@ public class LobbyTask {
         return javaPublicTests;
     }
 
+    JavaPublicTests getJavaHiddenTests() {
+        return javaHiddenTests;
+    }
+
     List<LobbyTaskFile> getFiles() {
         return List.copyOf(files);
     }
@@ -92,6 +104,7 @@ public class LobbyTask {
 
             if (language == ProgrammingLanguage.JAVA) {
                 javaPublicTests = taskLanguage.getJavaPublicTests();
+                javaHiddenTests = taskLanguage.getJavaHiddenTests();
             }
 
             for (TaskFile file : taskLanguage.getFiles()) {

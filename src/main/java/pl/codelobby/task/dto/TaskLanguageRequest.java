@@ -20,9 +20,16 @@ public record TaskLanguageRequest (
         List<@NotNull TaskFileRequest> files,
 
         @Valid
-        JavaPublicTests javaPublicTests
+        JavaPublicTests javaPublicTests,
+
+        @Valid
+        JavaPublicTests javaHiddenTests
 ) {
+    public TaskLanguageRequest(ProgrammingLanguage language, List<TaskFileRequest> files, JavaPublicTests tests) {
+        this(language, files, tests, null);
+    }
+
     public TaskLanguageRequest(ProgrammingLanguage language, List<TaskFileRequest> files) {
-        this(language, files, null);
+        this(language, files, null, null);
     }
 }

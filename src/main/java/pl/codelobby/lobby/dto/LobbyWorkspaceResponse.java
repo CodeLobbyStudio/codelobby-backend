@@ -12,7 +12,8 @@ public record LobbyWorkspaceResponse(
         String description,
         ProgrammingLanguage language,
         List<File> files,
-        List<PublicTest> publicTests
+        List<PublicTest> publicTests,
+        boolean canSubmit
 ) {
     public record File(String path, TaskFileType type, String content) {
     }

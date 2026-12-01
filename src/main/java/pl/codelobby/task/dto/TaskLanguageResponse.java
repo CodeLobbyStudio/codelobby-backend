@@ -9,6 +9,7 @@ import java.util.List;
 public record TaskLanguageResponse(
         ProgrammingLanguage language,
         List<TaskFileResponse> files,
-        @JsonInclude(JsonInclude.Include.NON_NULL) JavaPublicTests javaPublicTests
+        @JsonInclude(JsonInclude.Include.NON_NULL) JavaPublicTests javaPublicTests,
+        @JsonInclude(JsonInclude.Include.NON_NULL) JavaPublicTests javaHiddenTests
 ) {
 }

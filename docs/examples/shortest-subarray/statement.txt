@@ -1,0 +1,28 @@
+Zwróć długość najkrótszego niepustego, spójnego fragmentu tablicy nums, którego suma wynosi co najmniej k. Jeśli taki fragment nie istnieje, zwróć -1.
+
+Zaimplementuj metodę:
+public static int shortestSubarray(int[] nums, long k)
+
+Tablica może zawierać liczby ujemne. Suma może przekroczyć zakres int — używaj long. Fragment musi składać się z kolejnych elementów; nie można ich pomijać.
+
+Przykład 1
+nums = [2, -1, 2], k = 3
+Wynik: 3. Cała tablica ma sumę 3.
+
+Przykład 2
+nums = [84, -37, 32, 40, 95], k = 167
+Wynik: 3. Fragment [32, 40, 95] ma sumę 167.
+
+Przykład 3
+nums = [1, 2], k = 4
+Wynik: -1.
+
+Ograniczenia
+0 <= nums.length <= 200 000
+-1 000 000 000 <= nums[i] <= 1 000 000 000
+1 <= k <= 1 000 000 000 000 000
+Oczekiwana złożoność: O(n) czasu, O(n) pamięci.
+
+Run uruchamia 8 testów jawnych, w tym jeden duży przypadek wydajnościowy. Submit sprawdza dodatkowo 40 testów niejawnych: przypadki brzegowe, przepełnienia, testy losowe i duże dane. Oceniane są poprawność i limit czasu; po zaliczeniu wszystkich testów wykonywany jest oddzielny benchmark.
+
+Pliki InputGuide.java i example/ExampleData.java są tylko do odczytu. Modyfikujesz wyłącznie Solution.java. Nie dodawaj metody main ani kodu wejścia/wyjścia.

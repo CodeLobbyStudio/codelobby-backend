@@ -14,11 +14,13 @@ import pl.codelobby.common.error.ApiException;
 import pl.codelobby.lobby.dto.LobbyRunRequest;
 import pl.codelobby.lobby.dto.LobbyRunResponse;
 import pl.codelobby.task.JavaPublicTests;
+import pl.codelobby.task.ProgrammingLanguage;
 import pl.codelobby.task.TaskFileType;
 import tools.jackson.databind.JsonNode;
 
 import java.net.http.HttpClient;
 import java.time.Duration;
+import java.util.HashSet;
 import java.util.List;
 import java.util.UUID;
 
@@ -105,7 +107,9 @@ public class RunnerClient {
         var result = reply.result();
         if (result.status() == null || result.testResults() == null
                 || result.totalTests() != expectedTests.size()
-                || result.testResults().size() != expectedTests.size()) {
+                || result.testResults().size() != expectedTests.size()
+                || (result.sandboxCpuTimeMs() != null
+                    && (!Double.isFinite(result.sandboxCpuTimeMs()) || result.sandboxCpuTimeMs() < 0))) {
             throw invalidReply();
         }
 
@@ -129,7 +133,8 @@ public class RunnerClient {
                         test.input(), test.expectedOutput(), test.actualOutput()))
                 .toList();
         return new LobbyRunResponse(requestId, taskVersionId,
-                new LobbyRunResponse.Result(result.status(), result.passedTests(), result.totalTests(), tests));
+                new LobbyRunResponse.Result(result.status(), result.passedTests(), result.totalTests(), tests,
+                        result.sandboxCpuTimeMs()));
     }
 
     private ApiException timeout() {
@@ -149,6 +154,31 @@ public class RunnerClient {
 
     record Run(String taskVersionId, List<SourceFile> taskFiles, List<LobbyRunRequest.File> files,
                JavaPublicTests tests) {
+        static Run prepare(String versionId, List<SourceFile> taskFiles, JavaPublicTests tests,
+                           LobbyRunRequest request) {
+            if (request.language() != ProgrammingLanguage.JAVA) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "RUN_LANGUAGE_UNSUPPORTED",
+                        "Public Run is currently available for Java only");
+            }
+            if (!versionId.equals(request.taskVersionId())) {
+                throw new ApiException(HttpStatus.CONFLICT, "TASK_VERSION_MISMATCH",
+                        "Reload the workspace before running tests");
+            }
+            if (tests == null) {
+                throw new ApiException(HttpStatus.CONFLICT, "PUBLIC_TESTS_NOT_CONFIGURED",
+                        "This task version does not have a public Java test configuration");
+            }
+
+            var editablePaths = new HashSet<String>();
+            for (SourceFile file : taskFiles) {
+                if (file.type() == TaskFileType.EDITABLE) {
+                    editablePaths.add(file.path());
+                }
+            }
+            WorkspaceEdits.validate(editablePaths, request.files(), false);
+            WorkspaceEdits.validateEffectiveSize(taskFiles, request.files());
+            return new Run(versionId, taskFiles, request.files(), tests);
+        }
     }
 
     record SourceFile(String path, TaskFileType type, String content) {
@@ -177,7 +207,7 @@ public class RunnerClient {
 
     @JsonIgnoreProperties(ignoreUnknown = true)
     private record RunnerResult(LobbyRunResponse.Verdict status, int passedTests, int totalTests,
-                                List<RunnerTest> testResults) {
+                                List<RunnerTest> testResults, Double sandboxCpuTimeMs) {
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
