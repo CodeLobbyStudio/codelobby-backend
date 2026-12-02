@@ -49,10 +49,19 @@ class SubmissionGradeStore {
         UUID token = UUID.randomUUID();
         return jdbc.query("""
                 WITH due AS (
-                    SELECT submission_id FROM submission_grading_jobs
-                    WHERE NOT terminal AND grading_integrity = 'EXTERNAL_COMPARISON' AND next_poll_at <= now()
-                      AND (lease_until IS NULL OR lease_until < now())
-                    ORDER BY next_poll_at, submission_id FOR UPDATE SKIP LOCKED LIMIT 1
+                    SELECT candidate.submission_id FROM submission_grading_jobs candidate
+                    JOIN lobby_submissions owner ON owner.id = candidate.submission_id
+                    WHERE NOT candidate.terminal AND candidate.grading_integrity = 'EXTERNAL_COMPARISON'
+                      AND candidate.next_poll_at <= now()
+                      AND (candidate.lease_until IS NULL OR candidate.lease_until < now())
+                      AND NOT EXISTS (
+                          SELECT 1 FROM lobby_submissions previous
+                          JOIN submission_grading_jobs pending ON pending.submission_id = previous.id
+                          WHERE previous.user_id = owner.user_id AND previous.id < owner.id
+                            AND NOT pending.terminal AND pending.grading_integrity = 'EXTERNAL_COMPARISON'
+                      )
+                    ORDER BY candidate.next_poll_at, candidate.submission_id
+                    FOR UPDATE OF candidate SKIP LOCKED LIMIT 1
                 )
                 UPDATE submission_grading_jobs jobs
                 SET lease_token = ?, lease_until = now() + interval '30 seconds'

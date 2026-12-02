@@ -25,6 +25,13 @@ counters, idle counters expire after five minutes, and a full table rejects new 
 No passwords, tokens or request contents are logged by this filter. It reads no
 X-Forwarded-For or Forwarded headers.
 
+The durable Submit dispatcher also orders unfinished submissions per user across all
+lobbies. Only the earliest unfinished submission of a user can be dispatched or polled.
+A queued or running job prevents later jobs from that account filling Runner capacity,
+while other users' jobs remain eligible. Claims and lease fencing remain atomic across
+backend instances. This is separate from the HTTP concurrency limit: a Submit request
+returns before background grading finishes.
+
 For deployment, configure a trusted reverse proxy explicitly. With several backend replicas,
 enforce shared limits at the gateway or in a shared store; these counters are per process and
 reset on restart. A campus NAT shares the authentication peer limit. These controls do not
