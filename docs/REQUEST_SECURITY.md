@@ -43,6 +43,12 @@ has at most three language manifests; a lobby snapshots at most twenty tasks. Hi
 sources and grades remain protected by server-side ownership checks. Browser navigation
 locks and tab visibility are not an authority for judging or access control.
 
+The exact generated source paths `codelobby/testing/Cases.java` and
+`codelobby/internal/MethodMain.java` are reserved, case-insensitively. Task creation
+and Runner request validation reject them before constructing archives. This prevents
+user-supplied manifests from colliding with grader files and turning an invalid task
+into a server-side archive error.
+
 The Java grader compares typed results outside the participant sandbox; see
 [isolated grading](ISOLATED_GRADING.md). Production workers still need a separate machine
 or VM trust boundary: the local Judge0 worker uses privileged containers. Publishing the

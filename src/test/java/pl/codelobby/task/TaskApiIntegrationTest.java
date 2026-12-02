@@ -234,6 +234,14 @@ class TaskApiIntegrationTest {
     }
 
     @Test
+    void rejectsPathsThatCollideWithRunnerOwnedSources() throws Exception {
+        for (String reserved : List.of("codelobby/testing/Cases.java", "codelobby/internal/MethodMain.java",
+                "CODELOBBY/internal/METHODMAIN.java")) {
+            reject(request(language("JAVA", reserved, "")), "INVALID_TASK_FILES");
+        }
+    }
+
+    @Test
     void rejectsUnboundedTaskMetadataBeforePersistence() throws Exception {
         String valid = request(language("JAVA", "main.txt", ""));
         reject(valid.replace("Practice", "x".repeat(201)), "VALIDATION_ERROR");
