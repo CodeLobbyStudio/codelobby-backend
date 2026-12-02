@@ -58,6 +58,11 @@ public class LobbyTaskSelectionService {
             List<Long> taskIds,
             Set<ProgrammingLanguage> allowedLanguages
     ) {
+        // Empty internal drafts remain supported; the public creation DTO requires a task.
+        if (taskIds == null || taskIds.size() > 20) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_TASK_COUNT",
+                    "A lobby cannot contain more than twenty tasks");
+        }
         if (new HashSet<>(taskIds).size() != taskIds.size()) {
             throw new ApiException(
                     HttpStatus.BAD_REQUEST,

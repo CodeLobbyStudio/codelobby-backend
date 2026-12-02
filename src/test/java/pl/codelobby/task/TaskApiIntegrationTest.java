@@ -234,6 +234,22 @@ class TaskApiIntegrationTest {
     }
 
     @Test
+    void rejectsUnboundedTaskMetadataBeforePersistence() throws Exception {
+        String valid = request(language("JAVA", "main.txt", ""));
+        reject(valid.replace("Practice", "x".repeat(201)), "VALIDATION_ERROR");
+        reject(valid.replace("Description", "x".repeat(20001)), "VALIDATION_ERROR");
+        reject(request(language("JAVA", "main.txt", "x".repeat(131073))), "VALIDATION_ERROR");
+    }
+
+    @Test
+    void rejectsDuplicateKeysTrailingDocumentsAndExcessiveNesting() throws Exception {
+        String valid = request(language("JAVA", "main.txt", ""));
+        reject(valid.replace("\"title\":", "\"title\":\"first\",\"title\":"), "INVALID_REQUEST_BODY");
+        reject(valid + " {}", "INVALID_REQUEST_BODY");
+        reject("{\"extra\":" + "[".repeat(101) + "0" + "]".repeat(101) + "}", "INVALID_REQUEST_BODY");
+    }
+
+    @Test
     void shouldRejectDuplicateLanguagesAndOversizedUtf8Content() throws Exception {
         reject(request(language("JAVA", "main.txt", "") + "," + language("JAVA", "other.txt", "")), "INVALID_TASK_FILES");
         reject(request(language("JAVA", "main.txt", "ą".repeat(65537))), "INVALID_TASK_FILES");

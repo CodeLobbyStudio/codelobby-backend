@@ -81,6 +81,16 @@ class LobbyApiIntegrationTest {
     }
 
     @Test
+    void rejectsUnboundedTaskSnapshotsBeforeReadingOrCopyingTasks() throws Exception {
+        String ids = java.util.stream.LongStream.rangeClosed(1, 21).mapToObj(value -> Long.toString(value))
+                .collect(java.util.stream.Collectors.joining(",", "[", "]"));
+        mvc.perform(post("/api/lobbies").header("Authorization", "Bearer " + hostToken)
+                        .contentType(MediaType.APPLICATION_JSON).content(body(ids, 2, 5)))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+        assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM lobbies", Integer.class));
+    }
+
+    @Test
     void rejectsInvalidLimitsSelectionAndForeignTasksWithoutPartialWrites() throws Exception {
         long foreign = task(outsider, "Foreign");
         for (String invalid : List.of(body("[]", 2, 5), body("[" + first + "," + first + "]", 2, 5),
