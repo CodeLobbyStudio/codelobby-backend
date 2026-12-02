@@ -47,14 +47,21 @@ public final class ApiRequestFilter extends OncePerRequestFilter {
             HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
         response.setHeader("Cache-Control", "no-store");
+        var authentication = SecurityContextHolder.getContext().getAuthentication();
         if (!"POST".equals(request.getMethod())) {
-            chain.doFilter(request, response);
+            if (!(authentication instanceof JwtAuthenticationToken)) {
+                chain.doFilter(request, response);
+                return;
+            }
+            try (var read = budget.acquire(RequestBudget.Scope.READ, authentication.getName())) {
+                if (read == null) limited(response);
+                else chain.doFilter(request, response);
+            }
             return;
         }
         String path = path(request);
         boolean login = path.equals("/api/auth/login");
         boolean register = path.equals("/api/auth/register");
-        var authentication = SecurityContextHolder.getContext().getAuthentication();
         // Leave unauthenticated protected requests to Spring Security; never consume their bodies.
         if (!login && !register && !(authentication instanceof JwtAuthenticationToken)) {
             chain.doFilter(request, response);

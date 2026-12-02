@@ -8,6 +8,7 @@ import java.util.function.LongSupplier;
 /** Per-instance abuse controls. Caller identities never come from forwarding headers. */
 final class RequestBudget {
     enum Scope {
+        READ(600, 8),
         LOGIN(120, 8),
         REGISTER(60, 4),
         LOGIN_ACCOUNT(10, 2),

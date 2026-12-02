@@ -59,6 +59,24 @@ class ApiRequestFilterTest {
     }
 
     @Test
+    void boundsAuthenticatedReadsWithoutThrottlingAnotherUsersPolling() throws Exception {
+        authenticate("one");
+        for (int i = 0; i < 601; i++) {
+            var response = new MockHttpServletResponse();
+            filter.doFilter(
+                    new MockHttpServletRequest("GET", "/api/lobbies"), response, (req, res) -> {});
+            assertEquals(i < 600 ? 200 : 429, response.getStatus());
+        }
+        authenticate("two");
+        var other = new MockHttpServletResponse();
+        filter.doFilter(
+                new MockHttpServletRequest("GET", "/api/lobbies/1/submissions/1/grading"),
+                other,
+                (req, res) -> {});
+        assertEquals(200, other.getStatus());
+    }
+
+    @Test
     void rejectsOversizedChunkedBodyAndDoesNotCallApplication() throws Exception {
         var request =
                 new MockHttpServletRequest("POST", "/api/auth/login") {
