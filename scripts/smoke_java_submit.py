@@ -24,14 +24,10 @@ def main():
     students = [account(str(index)) for index in range(4)]
 
     def test_source(name, test_id, text, expected):
-        return f'''import java.nio.file.*;
+        return f'''import codelobby.testing.Cases;
 public class {name} {{
     public static void main(String[] args) throws Exception {{
-        int actual = Solution.countVowels("{text}");
-        String status = actual == {expected} ? "ACCEPTED" : "WRONG_ANSWER";
-        Files.writeString(Path.of(System.getenv("CODELOBBY_REPORT_PATH")),
-            "{{\\"testId\\":\\"{test_id}\\",\\"status\\":\\"" + status
-            + "\\",\\"actualOutput\\":" + actual + "}}\\n");
+        try (var tests = new Cases()) {{ tests.equal("{test_id}", {expected}, "{text}"); }}
     }}
 }}'''
 
@@ -39,8 +35,8 @@ public class {name} {{
     correct = starter.replace("return 0;", "return Helpers.count(text);")
     body = {
         "title": "Submit integration check", "description": "Count lowercase vowels", "difficulty": "EASY",
-        "languages": [{"language": "JAVA", "javaPublicTests": {"mainClass": "PublicTests", "testIds": ["public-1"]},
-                       "javaHiddenTests": {"mainClass": "HiddenTests", "testIds": ["hidden-1"]}, "files": [
+        "languages": [{"language": "JAVA", "javaPublicTests": {"method": {'className': 'Solution', 'methodName': 'countVowels', 'parameterTypes': ['String'], 'returnType': 'int'}, "mainClass": "PublicTests", "testIds": ["public-1"]},
+                       "javaHiddenTests": {"method": {'className': 'Solution', 'methodName': 'countVowels', 'parameterTypes': ['String'], 'returnType': 'int'}, "mainClass": "HiddenTests", "testIds": ["hidden-1"]}, "files": [
             {"path": "src/Solution.java", "type": "EDITABLE", "content": starter},
             {"path": "src/Helpers.java", "type": "READ_ONLY", "content": '''public class Helpers {
                 public static int count(String text) { int n = 0;

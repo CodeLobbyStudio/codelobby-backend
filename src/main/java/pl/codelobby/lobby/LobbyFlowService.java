@@ -163,7 +163,7 @@ public class LobbyFlowService {
         }
         return new LobbyWorkspaceResponse(taskId, task.versionId(language), task.getTitle(),
                 task.getDescription(), language, files, publicTests,
-                role == LobbyRole.PARTICIPANT && language == ProgrammingLanguage.JAVA);
+                role == LobbyRole.PARTICIPANT && language == ProgrammingLanguage.JAVA && isolated(task));
     }
 
     @Transactional(readOnly = true)
@@ -199,6 +199,8 @@ public class LobbyFlowService {
 
         Instant now = Instant.now();
         LobbyTask task = availableTask(lobby, taskId, userId, request.language(), now);
+        if (!isolated(task)) throw new ApiException(HttpStatus.CONFLICT, "ISOLATED_TESTS_REQUIRED",
+                "Migrate this task to isolated tests and create a new lobby before submitting.");
         if (!task.versionId(request.language()).equals(request.taskVersionId())) {
             throw new ApiException(HttpStatus.CONFLICT, "TASK_VERSION_MISMATCH",
                     "Reload the workspace before submitting");
@@ -290,6 +292,11 @@ public class LobbyFlowService {
 
     private ApiException submissionNotFound() {
         return new ApiException(HttpStatus.NOT_FOUND, "SUBMISSION_NOT_FOUND", "Submission not found in this lobby");
+    }
+
+    private static boolean isolated(LobbyTask task) {
+        return task.getJavaPublicTests()!=null && task.getJavaPublicTests().method()!=null
+                && (task.getJavaHiddenTests()==null || task.getJavaHiddenTests().method()!=null);
     }
 
     record EvaluationRequest(LobbySubmissionReview.Evaluation existing, RunnerClient.Run run) {

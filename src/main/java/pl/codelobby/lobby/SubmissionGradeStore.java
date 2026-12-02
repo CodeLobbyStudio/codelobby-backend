@@ -30,15 +30,17 @@ class SubmissionGradeStore {
             grade = failed(exception.getMessage(), false);
         }
         jdbc.update("""
-                INSERT INTO submission_grading_jobs (submission_id, request_payload, grade, terminal)
-                VALUES (?, ?::jsonb, ?::jsonb, ?) ON CONFLICT (submission_id) DO NOTHING
+                INSERT INTO submission_grading_jobs (submission_id, request_payload, grade, terminal, grading_integrity)
+                VALUES (?, ?::jsonb, ?::jsonb, ?, 'EXTERNAL_COMPARISON') ON CONFLICT (submission_id) DO NOTHING
                 """, submissionId, request == null ? null : json.writeValueAsString(request),
                 json.writeValueAsString(grade), grade.state() == SubmissionGrade.State.FAILED);
     }
 
     Optional<SubmissionGrade> find(Long submissionId) {
-        return jdbc.query("SELECT grade FROM submission_grading_jobs WHERE submission_id = ?",
-                (rows, index) -> json.readValue(rows.getString(1), SubmissionGrade.class), submissionId)
+        return jdbc.query("SELECT grade, grading_integrity FROM submission_grading_jobs WHERE submission_id = ?",
+                (rows, index) -> "EXTERNAL_COMPARISON".equals(rows.getString(2))
+                        ? json.readValue(rows.getString(1), SubmissionGrade.class)
+                        : failed("LEGACY_GRADING_UNVERIFIED", false), submissionId)
                 .stream().findFirst();
     }
 
@@ -48,7 +50,7 @@ class SubmissionGradeStore {
         return jdbc.query("""
                 WITH due AS (
                     SELECT submission_id FROM submission_grading_jobs
-                    WHERE NOT terminal AND next_poll_at <= now()
+                    WHERE NOT terminal AND grading_integrity = 'EXTERNAL_COMPARISON' AND next_poll_at <= now()
                       AND (lease_until IS NULL OR lease_until < now())
                     ORDER BY next_poll_at, submission_id FOR UPDATE SKIP LOCKED LIMIT 1
                 )

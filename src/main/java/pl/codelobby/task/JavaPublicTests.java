@@ -14,6 +14,9 @@ public record JavaPublicTests(
         String mainClass,
         @NotEmpty
         @Size(max = 50)
-        List<@NotNull @Pattern(regexp = "[A-Za-z0-9][A-Za-z0-9._:-]{0,127}") String> testIds
+        List<@NotNull @Pattern(regexp = "[A-Za-z0-9][A-Za-z0-9._:-]{0,127}") String> testIds,
+        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+        JavaMethod method
 ) {
+    public JavaPublicTests(String mainClass, List<String> testIds) { this(mainClass,testIds,null); }
 }
