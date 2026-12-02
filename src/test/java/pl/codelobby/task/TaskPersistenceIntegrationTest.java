@@ -28,7 +28,8 @@ class TaskPersistenceIntegrationTest extends TaskIntegrationTestSupport {
                 variant.addFile(path(type), type, content(language, type));
             }
         }
-        Instant beforeSave = Instant.now();
+        // PostgreSQL persists timestamps at microsecond precision.
+        Instant beforeSave = Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS);
         tasks.saveAndFlush(task);
         Long id = task.getId();
         Instant createdAt = task.getCreatedAt();

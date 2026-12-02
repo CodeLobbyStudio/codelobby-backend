@@ -30,6 +30,8 @@ import static org.mockito.Mockito.*;
 @ActiveProfiles("test")
 @Testcontainers
 class SubmissionGradingIntegrationTest {
+    private static JavaMethod method() { return new JavaMethod("Solution", "countVowels", List.of("String"), "int"); }
+
     @Container @ServiceConnection
     static final PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:17-alpine");
     @Autowired JdbcTemplate jdbc;
@@ -48,7 +50,7 @@ class SubmissionGradingIntegrationTest {
         host = users.saveAndFlush(new User("host@example.test", "hash"));
         participant = users.saveAndFlush(new User("student@example.test", "hash"));
         other = users.saveAndFlush(new User("other@example.test", "hash"));
-        taskId = createTask(new JavaPublicTests("HiddenTests", List.of("hidden-1")));
+        taskId = createTask(new JavaPublicTests("HiddenTests", List.of("hidden-1"), method()));
         var lobby = lobbies.createLobby("Review", host, List.of(taskId), Set.of(ProgrammingLanguage.JAVA), 4, 15);
         lobbyId = lobby.getId();
         flow.join(participant, lobby.getJoinCode());
@@ -150,6 +152,30 @@ class SubmissionGradingIntegrationTest {
     }
 
     @Test
+    void legacyGradesCannotBePresentedOrDispatchedAsVerified() {
+        var id = flow.submit(lobbyId, taskId, participant.getId(), solution).id();
+        jdbc.update("UPDATE submission_grading_jobs SET grading_integrity = NULL WHERE submission_id = ?", id);
+        assertTrue(store.claim().isEmpty());
+        var grade = flow.submissionGrade(lobbyId, id, participant.getId());
+        assertEquals(SubmissionGrade.State.FAILED, grade.state());
+        assertEquals("LEGACY_GRADING_UNVERIFIED", grade.error().code());
+        assertNull(grade.result());
+        jdbc.update("UPDATE lobby_submissions SET public_evaluation = "
+                + "'{\"status\":\"ACCEPTED\",\"passedTests\":1,\"totalTests\":1,\"sandboxCpuTimeMs\":1}'::jsonb WHERE id = ?", id);
+        flow.finish(lobbyId, host.getId());
+        assertNull(flow.submissionReview(lobbyId, id, host.getId()).publicEvaluation());
+    }
+
+    @Test
+    void legacyTaskRequiresMigrationBeforeRunOrFinalSubmit() {
+        jdbc.update("UPDATE lobby_tasks SET java_public_tests = java_public_tests - 'method' WHERE lobby_id = ?", lobbyId);
+        assertFalse(flow.workspace(lobbyId, taskId, participant.getId(), ProgrammingLanguage.JAVA).canSubmit());
+        assertCode("ISOLATED_TESTS_REQUIRED", () -> flow.prepareRun(lobbyId, taskId, participant.getId(), solution));
+        assertCode("ISOLATED_TESTS_REQUIRED", () -> flow.submit(lobbyId, taskId, participant.getId(), solution));
+        assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM lobby_submissions", Integer.class));
+    }
+
+    @Test
     void rejectsDuplicateCaseIdsAcrossPublicAndHiddenSuites() {
         assertCode("INVALID_JAVA_HIDDEN_TESTS", () -> createTask(new JavaPublicTests("HiddenTests", List.of("public-1"))));
     }
@@ -160,7 +186,7 @@ class SubmissionGradingIntegrationTest {
                         new TaskFileRequest("src/Solution.java", TaskFileType.EDITABLE, "public class Solution {}"),
                         new TaskFileRequest("tests/PublicTests.java", TaskFileType.VISIBLE_TEST, "public class PublicTests {}"),
                         new TaskFileRequest("tests/HiddenTests.java", TaskFileType.HIDDEN_TEST, "public class HiddenTests {}")),
-                        new JavaPublicTests("PublicTests", List.of("public-1")), hidden))));
+                        new JavaPublicTests("PublicTests", List.of("public-1"), method()), hidden))));
     }
 
     private SubmissionGrade finished() {

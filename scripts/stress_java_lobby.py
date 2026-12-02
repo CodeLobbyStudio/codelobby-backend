@@ -39,8 +39,8 @@ def build_task():
             "files": [{"path": path, "type": role,
                        "content": (FIXTURE / "starter" / path).read_text(encoding="utf-8-sig")}
                       for path, role in roles.items()],
-            "javaPublicTests": {"mainClass": "PublicTests", "testIds": [f"public-{i:02}" for i in range(1, 9)]},
-            "javaHiddenTests": {"mainClass": "HiddenTests", "testIds": [f"hidden-{i:02}" for i in range(1, 41)]},
+            "javaPublicTests": {"method": {'className': 'Solution', 'methodName': 'shortestSubarray', 'parameterTypes': ['int[]', 'long'], 'returnType': 'int'}, "mainClass": "PublicTests", "testIds": [f"public-{i:02}" for i in range(1, 9)]},
+            "javaHiddenTests": {"method": {'className': 'Solution', 'methodName': 'shortestSubarray', 'parameterTypes': ['int[]', 'long'], 'returnType': 'int'}, "mainClass": "HiddenTests", "testIds": [f"hidden-{i:02}" for i in range(1, 41)]},
         }],
     }
 

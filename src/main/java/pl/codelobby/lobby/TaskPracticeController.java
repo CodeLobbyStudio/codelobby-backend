@@ -23,12 +23,13 @@ import java.util.List;
 public class TaskPracticeController {
 
     // Bump this when the shipped starter files or public tests change.
-    private static final String VERSION = "practice-sum-v1";
+    private static final String VERSION = "practice-sum-v2-isolated";
     private static final List<PublicTest> PUBLIC_TESTS = List.of(
             new PublicTest("positive", "Liczby dodatnie", "[1, 2, 3]", "6"),
             new PublicTest("empty", "Pusta tablica", "[]", "0"));
     private static final JavaPublicTests SUITE = new JavaPublicTests("PublicTests",
-            PUBLIC_TESTS.stream().map(PublicTest::testId).toList());
+            PUBLIC_TESTS.stream().map(PublicTest::testId).toList(),
+            new pl.codelobby.task.JavaMethod("Solution","sum",List.of("int[]"),"int"));
 
     private final RunnerClient runner;
     private final List<RunnerClient.SourceFile> files = List.of(

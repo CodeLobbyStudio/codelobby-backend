@@ -34,6 +34,9 @@ class LobbySubmission {
     @Column(name = "public_evaluation", columnDefinition = "jsonb")
     private Evaluation publicEvaluation;
 
+    @Column(name = "public_evaluation_integrity", length = 32)
+    private String publicEvaluationIntegrity;
+
     protected LobbySubmission() {
     }
 
@@ -61,10 +64,11 @@ class LobbySubmission {
     }
 
     Evaluation getPublicEvaluation() {
-        return publicEvaluation;
+        return "EXTERNAL_COMPARISON".equals(publicEvaluationIntegrity) ? publicEvaluation : null;
     }
 
     void savePublicEvaluation(Evaluation evaluation) {
         publicEvaluation = evaluation;
+        publicEvaluationIntegrity = "EXTERNAL_COMPARISON";
     }
 }

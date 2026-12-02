@@ -87,7 +87,7 @@ public class TaskLanguage {
         }
 
         void configureJavaPublicTests(JavaPublicTests tests) {
-                javaPublicTests = new JavaPublicTests(tests.mainClass(), List.copyOf(tests.testIds()));
+                javaPublicTests = new JavaPublicTests(tests.mainClass(), List.copyOf(tests.testIds()), tests.method());
         }
 
         public JavaPublicTests getJavaHiddenTests() {
@@ -95,7 +95,7 @@ public class TaskLanguage {
         }
 
         void configureJavaHiddenTests(JavaPublicTests tests) {
-                javaHiddenTests = new JavaPublicTests(tests.mainClass(), List.copyOf(tests.testIds()));
+                javaHiddenTests = new JavaPublicTests(tests.mainClass(), List.copyOf(tests.testIds()), tests.method());
         }
 
         public List<TaskFile> getFiles() {

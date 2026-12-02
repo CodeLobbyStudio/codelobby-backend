@@ -26,6 +26,10 @@ final class RunnerSubmission {
         if (task.getJavaPublicTests() == null) {
             throw new IllegalArgumentException("PUBLIC_TESTS_NOT_CONFIGURED");
         }
+        if (task.getJavaPublicTests().method() == null || (task.getJavaHiddenTests() != null
+                && task.getJavaHiddenTests().method() == null)) {
+            throw new IllegalArgumentException("ISOLATED_TESTS_REQUIRED");
+        }
         suites.add(suite(sources, task.getJavaPublicTests(), false));
         boolean hasHiddenSources = sources.stream().anyMatch(file -> file.type() == TaskFileType.HIDDEN_TEST);
         if (hasHiddenSources && task.getJavaHiddenTests() == null) {
@@ -43,7 +47,7 @@ final class RunnerSubmission {
         var type = hidden ? TaskFileType.HIDDEN_TEST : TaskFileType.VISIBLE_TEST;
         return new Suite(hidden ? "hidden-suite" : "public-suite", hidden ? "HIDDEN" : "PUBLIC",
                 sources.stream().filter(file -> file.type() == type).map(RunnerClient.SourceFile::path).toList(),
-                new Execution("JAVA_MAIN", tests.mainClass()), tests.testIds().stream().map(Case::new).toList());
+                new Execution("JAVA_METHOD", tests.mainClass(), tests.method()), tests.testIds().stream().map(Case::new).toList());
     }
 
     record Request(String submissionId, String taskVersionId, String language,
@@ -55,7 +59,7 @@ final class RunnerSubmission {
         }
     }
     record Suite(String suiteId, String visibility, List<String> testFilePaths, Execution execution, List<Case> cases) {}
-    record Execution(String profile, String mainClass) {}
+    record Execution(String profile, String mainClass, pl.codelobby.task.JavaMethod method) {}
     record Case(String testId) {}
     record Limits(int cpuTimeMs, int wallTimeMs, long memoryLimitBytes) {}
 
@@ -90,10 +94,11 @@ final class RunnerSubmission {
 
     @JsonIgnoreProperties(ignoreUnknown = true)
     record Result(Verdict status, int passedTests, int totalTests, List<Test> testResults,
-                  Double sandboxCpuTimeMs, Long sandboxPeakMemoryBytes, Benchmark benchmark) {
+                  Double sandboxCpuTimeMs, Long sandboxPeakMemoryBytes, Benchmark benchmark,
+                  String gradingIntegrity) {
         SubmissionGrade.Result sanitized(Request request) {
             int expected = request.testSuites().stream().mapToInt(suite -> suite.cases().size()).sum();
-            require(status != null && testResults != null && totalTests == expected && testResults.size() == expected
+            require("EXTERNAL_COMPARISON".equals(gradingIntegrity) && status != null && testResults != null && totalTests == expected && testResults.size() == expected
                     && valid(sandboxCpuTimeMs) && valid(sandboxPeakMemoryBytes));
             int index = 0, publicPassed = 0, publicTotal = 0, hiddenPassed = 0, hiddenTotal = 0;
             for (var suite : request.testSuites()) {

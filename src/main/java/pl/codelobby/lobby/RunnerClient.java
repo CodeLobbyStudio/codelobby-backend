@@ -56,7 +56,7 @@ public class RunnerClient {
                 .toList();
         JavaPublicTests tests = run.tests();
         var suite = new Suite("public-suite", "PUBLIC", testPaths,
-                new Execution("JAVA_MAIN", tests.mainClass()),
+                new Execution("JAVA_METHOD", tests.mainClass(), tests.method()),
                 tests.testIds().stream().map(Case::new).toList());
         var request = new RunEnvelope(requestId, run.taskVersionId(), "JAVA",
                 run.taskFiles(), run.files(), List.of(suite), new Limits(2000, 5000, 128_000_000));
@@ -105,7 +105,7 @@ public class RunnerClient {
         }
 
         var result = reply.result();
-        if (result.status() == null || result.testResults() == null
+        if (!"EXTERNAL_COMPARISON".equals(result.gradingIntegrity()) || result.status() == null || result.testResults() == null
                 || result.totalTests() != expectedTests.size()
                 || result.testResults().size() != expectedTests.size()
                 || (result.sandboxCpuTimeMs() != null
@@ -168,6 +168,10 @@ public class RunnerClient {
                 throw new ApiException(HttpStatus.CONFLICT, "PUBLIC_TESTS_NOT_CONFIGURED",
                         "This task version does not have a public Java test configuration");
             }
+            if (tests.method() == null) {
+                throw new ApiException(HttpStatus.CONFLICT, "ISOLATED_TESTS_REQUIRED",
+                        "This task uses legacy shared-sandbox tests. Migrate its tests and create a new lobby.");
+            }
 
             var editablePaths = new HashSet<String>();
             for (SourceFile file : taskFiles) {
@@ -192,7 +196,7 @@ public class RunnerClient {
                          Execution execution, List<Case> cases) {
     }
 
-    private record Execution(String profile, String mainClass) {
+    private record Execution(String profile, String mainClass, pl.codelobby.task.JavaMethod method) {
     }
 
     private record Case(String testId) {
@@ -207,7 +211,7 @@ public class RunnerClient {
 
     @JsonIgnoreProperties(ignoreUnknown = true)
     private record RunnerResult(LobbyRunResponse.Verdict status, int passedTests, int totalTests,
-                                List<RunnerTest> testResults, Double sandboxCpuTimeMs) {
+                                List<RunnerTest> testResults, Double sandboxCpuTimeMs, String gradingIntegrity) {
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
