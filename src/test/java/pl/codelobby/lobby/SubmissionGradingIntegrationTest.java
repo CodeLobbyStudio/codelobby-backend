@@ -119,6 +119,32 @@ class SubmissionGradingIntegrationTest {
     }
 
     @Test
+    void unfinishedSubmissionsAreOrderedPerUserAcrossLobbiesWithoutBlockingOtherUsers() {
+        var first = flow.submit(lobbyId, taskId, participant.getId(), solution).id();
+        var secondLobby = lobbies.createLobby("Another session", host, List.of(taskId),
+                Set.of(ProgrammingLanguage.JAVA), 4, 15);
+        flow.join(participant, secondLobby.getJoinCode());
+        flow.start(secondLobby.getId(), host.getId());
+        var workspace = flow.openWorkspace(secondLobby.getId(), taskId, participant.getId(), ProgrammingLanguage.JAVA);
+        var second = flow.submit(secondLobby.getId(), taskId, participant.getId(), new LobbyRunRequest(
+                workspace.taskVersionId(), ProgrammingLanguage.JAVA, solution.files())).id();
+        var unrelated = flow.submit(lobbyId, taskId, other.getId(), solution).id();
+
+        var initial = store.claim().orElseThrow();
+        assertEquals(first, initial.id());
+        store.save(initial, new SubmissionGrade(SubmissionGrade.State.QUEUED, null, null), true, 60);
+        assertEquals(unrelated, store.claim().orElseThrow().id(), "Another user's job must get a slot");
+        assertTrue(store.claim().isEmpty(), "A queued or running job blocks later jobs of its owner");
+
+        jdbc.update("UPDATE submission_grading_jobs SET next_poll_at = now() WHERE submission_id = ?", first);
+        var poll = store.claim().orElseThrow();
+        assertEquals(first, poll.id());
+        assertTrue(poll.acknowledged());
+        store.save(poll, finished(), true, 1);
+        assertEquals(second, store.claim().orElseThrow().id(), "Completion admits the owner's next job");
+    }
+
+    @Test
     void preservesIdAfterUncertainPostAndPollsOnlyAfterAcknowledgment() {
         flow.submit(lobbyId, taskId, participant.getId(), solution);
         var runner = mock(RunnerSubmissionClient.class);

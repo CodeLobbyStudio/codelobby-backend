@@ -27,6 +27,10 @@ public class TaskFileValidator {
         if (path.length() > 240) {
             throw new IllegalArgumentException("File path is too long");
         }
+        if (path.equalsIgnoreCase("codelobby/testing/Cases.java")
+                || path.equalsIgnoreCase("codelobby/internal/MethodMain.java")) {
+            throw new IllegalArgumentException("File path is reserved by the runner");
+        }
 
         String[] segments = path.split("/", -1);
 

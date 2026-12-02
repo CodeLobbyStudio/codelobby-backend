@@ -15,6 +15,7 @@ public record TaskFileRequest(
         TaskFileType type,
 
         @NotNull
+        @Size(max = 131072)
         String content
 
 ) {
