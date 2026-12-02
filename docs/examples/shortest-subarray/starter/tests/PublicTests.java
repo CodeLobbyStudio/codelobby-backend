@@ -26,6 +26,6 @@ public class PublicTests {
     }
 
     private static void check(String id, int[] nums, long k, int expected) throws Exception {
-        tests.equal(String.format("public-%02d", index), expected, nums, k);
+        tests.equal(id, expected, nums, k);
     }
 }
