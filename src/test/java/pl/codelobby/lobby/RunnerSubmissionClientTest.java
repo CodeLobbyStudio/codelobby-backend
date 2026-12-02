@@ -15,6 +15,10 @@ import java.util.concurrent.atomic.AtomicReference;
 import static org.junit.jupiter.api.Assertions.*;
 
 class RunnerSubmissionClientTest {
+    private static pl.codelobby.task.JavaMethod method() {
+        return new pl.codelobby.task.JavaMethod("Solution", "countVowels", List.of("String"), "int");
+    }
+
     HttpServer server;
     RunnerSubmissionClient client;
     int status;
@@ -22,9 +26,9 @@ class RunnerSubmissionClientTest {
     AtomicReference<String> method = new AtomicReference<>();
     RunnerSubmission.Request request = new RunnerSubmission.Request("saved-id", "task-v1", "JAVA", List.of(), List.of(),
             List.of(new RunnerSubmission.Suite("public-suite", "PUBLIC", List.of("PublicTests.java"),
-                            new RunnerSubmission.Execution("JAVA_MAIN", "PublicTests"), List.of(new RunnerSubmission.Case("p1"))),
+                            new RunnerSubmission.Execution("JAVA_METHOD", "PublicTests", method()), List.of(new RunnerSubmission.Case("p1"))),
                     new RunnerSubmission.Suite("hidden-suite", "HIDDEN", List.of("HiddenTests.java"),
-                            new RunnerSubmission.Execution("JAVA_MAIN", "HiddenTests"), List.of(new RunnerSubmission.Case("h1")))),
+                            new RunnerSubmission.Execution("JAVA_METHOD", "HiddenTests", method()), List.of(new RunnerSubmission.Case("h1")))),
             new RunnerSubmission.Limits(2000, 5000, 128000000));
 
     @BeforeEach
@@ -85,6 +89,17 @@ class RunnerSubmissionClientTest {
     }
 
     @Test
+    void rejectsUnverifiedAndMissingGradingIntegrity() {
+        for (String invalid : List.of(
+                finished().replace("\"EXTERNAL_COMPARISON\"", "\"HOST_TESTS_IN_PARTICIPANT_SANDBOX\""),
+                finished().replace("\"gradingIntegrity\":\"EXTERNAL_COMPARISON\",", ""))) {
+            body = invalid;
+            assertEquals("RUNNER_INVALID_RESPONSE", assertThrows(RunnerSubmissionClient.Failure.class,
+                    () -> client.exchange(request, true)).code);
+        }
+    }
+
+    @Test
     void distinguishesBackpressureMissingJobsAndAuthErrors() {
         status = 429;
         var busy = assertThrows(RunnerSubmissionClient.Failure.class, () -> client.exchange(request, false));
@@ -117,7 +132,7 @@ class RunnerSubmissionClientTest {
         return """
                 {"submissionId":"saved-id","taskVersionId":"task-v1","contractVersion":"1.0.0-draft.2",
                  "state":"FINISHED","createdAt":"2026-11-28T10:00:00Z","error":null,"result":{
-                  "status":"ACCEPTED","passedTests":2,"totalTests":2,"sandboxCpuTimeMs":10,"sandboxPeakMemoryBytes":100,
+                  "gradingIntegrity":"EXTERNAL_COMPARISON","status":"ACCEPTED","passedTests":2,"totalTests":2,"sandboxCpuTimeMs":10,"sandboxPeakMemoryBytes":100,
                   "testResults":[{"testId":"p1","suiteId":"public-suite","visibility":"PUBLIC","status":"ACCEPTED"},
                     {"testId":"h1","suiteId":"hidden-suite","visibility":"HIDDEN","status":"ACCEPTED",
                      "input":"SECRET input","actualOutput":"SECRET output","stderr":"SECRET diagnostic"}],
