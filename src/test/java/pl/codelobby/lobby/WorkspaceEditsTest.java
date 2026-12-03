@@ -15,16 +15,16 @@ class WorkspaceEditsTest {
     @Test
     void enforcesTheEffectiveProjectLimitIncludingTrustedFiles() {
         var files = IntStream.range(0, 8).mapToObj(index -> new RunnerClient.SourceFile(
-                "Helper" + index + ".java", TaskFileType.READ_ONLY, "a".repeat(131072))).toList();
+                "Helper" + index + ".java", TaskFileType.READ_ONLY, "a".repeat(262144))).toList();
         var edit = new LobbyRunRequest.File("Solution.java", "a");
         assertThrows(ApiException.class, () -> WorkspaceEdits.validateEffectiveSize(files, List.of(edit)));
     }
 
     @Test
     void replacingAFileDoesNotCountBothVersionsAgainstTheLimit() {
-        var files = List.of(new RunnerClient.SourceFile("Solution.java", TaskFileType.EDITABLE, "a".repeat(131072)));
+        var files = List.of(new RunnerClient.SourceFile("Solution.java", TaskFileType.EDITABLE, "a".repeat(262144)));
         assertDoesNotThrow(() -> WorkspaceEdits.validateEffectiveSize(files,
-                List.of(new LobbyRunRequest.File("Solution.java", "b".repeat(131072)))));
+                List.of(new LobbyRunRequest.File("Solution.java", "b".repeat(262144)))));
     }
 
     @Test

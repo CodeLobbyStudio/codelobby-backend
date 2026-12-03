@@ -246,7 +246,7 @@ class TaskApiIntegrationTest {
         String valid = request(language("JAVA", "main.txt", ""));
         reject(valid.replace("Practice", "x".repeat(201)), "VALIDATION_ERROR");
         reject(valid.replace("Description", "x".repeat(20001)), "VALIDATION_ERROR");
-        reject(request(language("JAVA", "main.txt", "x".repeat(131073))), "VALIDATION_ERROR");
+        reject(request(language("JAVA", "main.txt", "x".repeat(262145))), "INVALID_REQUEST_BODY");
     }
 
     @Test
@@ -260,7 +260,7 @@ class TaskApiIntegrationTest {
     @Test
     void shouldRejectDuplicateLanguagesAndOversizedUtf8Content() throws Exception {
         reject(request(language("JAVA", "main.txt", "") + "," + language("JAVA", "other.txt", "")), "INVALID_TASK_FILES");
-        reject(request(language("JAVA", "main.txt", "ą".repeat(65537))), "INVALID_TASK_FILES");
+        reject(request(language("JAVA", "main.txt", "ą".repeat(131073))), "INVALID_TASK_FILES");
     }
 
     @Test
@@ -280,7 +280,7 @@ class TaskApiIntegrationTest {
         StringJoiner files = new StringJoiner(",");
         for (int i = 0; i < 9; i++) {
             files.add("{\"path\":\"file" + i + ".txt\",\"type\":\""
-                    + (i == 0 ? "EDITABLE" : "HIDDEN_TEST") + "\",\"content\":\"" + "ą".repeat(65536) + "\"}");
+                    + (i == 0 ? "EDITABLE" : "HIDDEN_TEST") + "\",\"content\":\"" + "ą".repeat(131072) + "\"}");
         }
         reject(request("{\"language\":\"JAVA\",\"files\":[" + files + "]}"), "INVALID_TASK_FILES");
     }

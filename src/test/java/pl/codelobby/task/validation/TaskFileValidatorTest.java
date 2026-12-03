@@ -73,7 +73,7 @@ class TaskFileValidatorTest {
 
     @Test
     void shouldRejectFileExceedingSizeLimit() {
-        String largeContent = "a".repeat(128 * 1024 + 1);
+        String largeContent = "a".repeat(256 * 1024 + 1);
 
         List<TaskFile> files = List.of(
                 file("src/Solution.java", TaskFileType.EDITABLE, largeContent),

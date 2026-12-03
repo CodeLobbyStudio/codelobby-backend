@@ -69,13 +69,13 @@ public class TaskFileValidator {
 
             int size = getUtf8Size(file.getContent());
 
-            if (size > 128 * 1024) {
+            if (size > 256 * 1024) {
                 throw new IllegalArgumentException("File is too large");
             }
 
             totalSize += size;
 
-            if (totalSize > 1024 * 1024) {
+            if (totalSize > 2 * 1024 * 1024) {
                 throw new IllegalArgumentException("Total files size exceeded");
             }
 

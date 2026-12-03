@@ -66,7 +66,7 @@ class TaskFileValidatorBoundaryTest {
     @ValueSource(strings = {"ą", "😀"})
     void measuresIndividualFilesInUtf8Bytes(String character) {
         int bytesPerCharacter = character.getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
-        String boundary = character.repeat(128 * 1024 / bytesPerCharacter);
+        String boundary = character.repeat(256 * 1024 / bytesPerCharacter);
         assertDoesNotThrow(() -> validator.validateFiles(withEditableContent(boundary)));
         assertThrows(IllegalArgumentException.class, () -> validator.validateFiles(withEditableContent(boundary + character)));
     }
@@ -79,7 +79,7 @@ class TaskFileValidatorBoundaryTest {
 
     @Test
     void enforcesTheAggregateBoundaryEvenWhenEveryFileFits() {
-        String content = "ą".repeat(64 * 1024);
+        String content = "ą".repeat(128 * 1024);
         var files = new ArrayList<>(IntStream.range(0, 8).mapToObj(index -> file(
                 "src/File" + index + ".java", index == 0 ? TaskFileType.EDITABLE : TaskFileType.HIDDEN_TEST, content)).toList());
         assertDoesNotThrow(() -> validator.validateFiles(files));

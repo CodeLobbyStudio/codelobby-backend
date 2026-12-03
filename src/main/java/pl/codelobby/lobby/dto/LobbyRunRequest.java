@@ -15,7 +15,7 @@ public record LobbyRunRequest(
 ) {
     public record File(
             @NotBlank @Size(max = 240) String path,
-            @NotNull @Size(max = 131072) String content
+            @NotNull @Size(max = 262144) String content
     ) {
     }
 }
