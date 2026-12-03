@@ -13,7 +13,7 @@ public record JavaPublicTests(
         @Pattern(regexp = "[A-Za-z_$][A-Za-z0-9_$]*(\\.[A-Za-z_$][A-Za-z0-9_$]*)*")
         String mainClass,
         @NotEmpty
-        @Size(max = 50)
+        @Size(max = 200)
         List<@NotNull @Pattern(regexp = "[A-Za-z0-9][A-Za-z0-9._:-]{0,127}") String> testIds,
         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
         JavaMethod method

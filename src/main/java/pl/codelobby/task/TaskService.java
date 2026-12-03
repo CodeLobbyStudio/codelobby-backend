@@ -162,9 +162,9 @@ public class TaskService {
                 .anyMatch(file -> file.getType() == TaskFileType.HIDDEN_TEST);
         boolean javaSources = language.getFiles().stream().allMatch(file -> file.getPath().endsWith(".java"));
         if (language.getLanguage() != ProgrammingLanguage.JAVA || publicTests == null
-                || !hasHiddenSource || !javaSources || !unique || allIds.size() > 50) {
+                || !hasHiddenSource || !javaSources || !unique || allIds.size() > 200) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_JAVA_HIDDEN_TESTS",
-                    "Java Submit needs public and hidden test sources and at most 50 unique case IDs");
+                    "Java Submit needs public and hidden test sources and at most 200 unique case IDs");
         }
         language.configureJavaHiddenTests(tests);
     }
