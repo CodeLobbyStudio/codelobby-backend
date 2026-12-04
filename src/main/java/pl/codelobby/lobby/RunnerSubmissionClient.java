@@ -12,6 +12,7 @@ import pl.codelobby.lobby.dto.SubmissionGrade;
 
 import java.net.http.HttpClient;
 import java.time.Duration;
+import java.util.Map;
 
 @Component
 class RunnerSubmissionClient {
@@ -28,10 +29,16 @@ class RunnerSubmissionClient {
     }
 
     SubmissionGrade exchange(RunnerSubmission.Request request, boolean acknowledged) {
+        return exchange(request, acknowledged, Map.of());
+    }
+
+    SubmissionGrade exchange(RunnerSubmission.Request request, boolean acknowledged, Map<String, String> suites) {
         if (key.length() < 32) throw new Failure("RUNNER_CONFIGURATION_ERROR", false, 5);
         try {
             var call = acknowledged ? client.get().uri("/internal/v1/evaluation-jobs/{id}", request.submissionId())
-                    : client.post().uri("/internal/v1/evaluation-jobs").contentType(MediaType.APPLICATION_JSON).body(request);
+                    : client.post().uri(suites.isEmpty() ? "/internal/v1/evaluation-jobs"
+                            : "/internal/v1/frozen-evaluation-jobs").contentType(MediaType.APPLICATION_JSON)
+                            .body(suites.isEmpty() ? request : new SpeedRanking.Frozen(request, suites));
             var job = call.header("X-CodeLobby-Internal-Key", key).accept(MediaType.APPLICATION_JSON)
                     .retrieve().body(RunnerSubmission.Job.class);
             if (job == null) throw new IllegalArgumentException("Empty Runner job");

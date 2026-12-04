@@ -39,7 +39,9 @@ class SubmissionGradeWorker {
             return;
         }
         try {
-            store.save(claim, runner.exchange(claim.request(), claim.acknowledged()), true, 1);
+            var grade = claim.frozenSuites().isEmpty() ? runner.exchange(claim.request(), claim.acknowledged())
+                    : runner.exchange(claim.request(), false, claim.frozenSuites());
+            store.save(claim, grade, true, 1);
         } catch (RunnerSubmissionClient.Failure exception) {
             if (exception.retryable) {
                 store.save(claim, new SubmissionGrade(claim.acknowledged()

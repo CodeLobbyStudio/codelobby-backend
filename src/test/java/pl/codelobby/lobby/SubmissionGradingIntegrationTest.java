@@ -19,6 +19,7 @@ import pl.codelobby.task.*;
 import pl.codelobby.task.dto.*;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.Executors;
 
@@ -40,6 +41,7 @@ class SubmissionGradingIntegrationTest {
     @Autowired LobbyJoinCodeService lobbies;
     @Autowired LobbyFlowService flow;
     @Autowired SubmissionGradeStore store;
+    @Autowired SpeedRankingStore rankings;
     User host, participant, other;
     Long taskId, lobbyId;
     LobbyRunRequest solution;
@@ -204,6 +206,28 @@ class SubmissionGradingIntegrationTest {
     @Test
     void rejectsDuplicateCaseIdsAcrossPublicAndHiddenSuites() {
         assertCode("INVALID_JAVA_HIDDEN_TESTS", () -> createTask(new JavaPublicTests("HiddenTests", List.of("public-1"))));
+    }
+
+    @Test
+    void rankingWaitsForFinalGradesAndClaimsLargeFrozenReports() {
+        var entry = flow.submit(lobbyId, taskId, participant.getId(), solution);
+        var grading = store.claim().orElseThrow();
+        long lobbyTask = jdbc.queryForObject("SELECT lobby_task_id FROM lobby_submissions WHERE id = ?",
+                Long.class, entry.id());
+        var frozen = Map.of("hidden-suite", "a".repeat(900_000), "public-suite", "a");
+        rankings.prepare(lobbyTask, grading.request(), frozen);
+
+        assertTrue(rankings.status(lobbyTask).orElseThrow().pendingGrades());
+        assertTrue(rankings.claim().isEmpty());
+        flow.finish(lobbyId, host.getId());
+        assertTrue(rankings.claim().isEmpty());
+        store.save(grading, finished(), true, 0);
+
+        assertFalse(rankings.status(lobbyTask).orElseThrow().pendingGrades());
+        var claim = rankings.claim().orElseThrow();
+        assertEquals(frozen, claim.suites());
+        assertEquals(entry.id(), rankings.entrants(lobbyTask).getFirst().submissionId());
+        assertTrue(rankings.claim().isEmpty());
     }
 
     private Long createTask(JavaPublicTests hidden) {

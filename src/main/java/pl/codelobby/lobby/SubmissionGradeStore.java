@@ -9,6 +9,7 @@ import tools.jackson.databind.json.JsonMapper;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import java.util.Map;
 import java.util.UUID;
 
 @Repository
@@ -65,11 +66,15 @@ class SubmissionGradeStore {
                 )
                 UPDATE submission_grading_jobs jobs
                 SET lease_token = ?, lease_until = now() + interval '30 seconds'
-                FROM due WHERE jobs.submission_id = due.submission_id
-                RETURNING jobs.submission_id, jobs.request_payload, jobs.acknowledged, jobs.deadline_at
+                FROM due
+                JOIN lobby_submissions submission ON submission.id = due.submission_id
+                LEFT JOIN lobby_task_speed_rankings ranking ON ranking.lobby_task_id = submission.lobby_task_id
+                WHERE jobs.submission_id = due.submission_id
+                RETURNING jobs.submission_id, jobs.request_payload, jobs.acknowledged, jobs.deadline_at,
+                    CASE WHEN NOT jobs.acknowledged THEN ranking.frozen_suites END
                 """, (rows, index) -> new Claim(rows.getLong(1), token,
                 json.readValue(rows.getString(2), RunnerSubmission.Request.class), rows.getBoolean(3),
-                rows.getTimestamp(4).toInstant()), token).stream().findFirst();
+                rows.getTimestamp(4).toInstant(), FrozenSuiteReports.read(rows.getString(5))), token).stream().findFirst();
     }
 
     void save(Claim claim, SubmissionGrade grade, boolean acknowledged, int delaySeconds) {
@@ -100,5 +105,6 @@ class SubmissionGradeStore {
         return new SubmissionGrade(SubmissionGrade.State.FAILED, null, new SubmissionGrade.Error(code, retryable));
     }
 
-    record Claim(Long id, UUID token, RunnerSubmission.Request request, boolean acknowledged, Instant deadline) {}
+    record Claim(Long id, UUID token, RunnerSubmission.Request request, boolean acknowledged, Instant deadline,
+                 Map<String, String> frozenSuites) {}
 }

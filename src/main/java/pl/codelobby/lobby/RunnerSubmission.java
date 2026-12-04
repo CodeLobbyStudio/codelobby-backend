@@ -131,7 +131,11 @@ final class RunnerSubmission {
     record Test(String testId, String suiteId, String visibility, TestVerdict status) {}
 
     @JsonIgnoreProperties(ignoreUnknown = true)
-    record Benchmark(String state, Metrics metrics) {
+    record Benchmark(String state, Metrics metrics, String reason) {
+        Benchmark(String state, Metrics metrics) {
+            this(state, metrics, null);
+        }
+
         SubmissionGrade.Benchmark sanitized(Verdict verdict) {
             require(state != null);
             if ("SUCCEEDED".equals(state)) {
@@ -141,7 +145,15 @@ final class RunnerSubmission {
                 return new SubmissionGrade.Benchmark(state, null, metrics.runtimeMs(),
                         metrics.sandboxCpuTimeMs(), metrics.peakMemoryBytes());
             }
-            require(("FAILED".equals(state) || "SKIPPED".equals(state)) && metrics == null);
+            require(metrics == null);
+            if (verdict == Verdict.ACCEPTED) {
+                if ("SKIPPED".equals(state) && "PLANNED_LOBBY_RANKING".equals(reason)) {
+                    return new SubmissionGrade.Benchmark(state, reason, null, null, null);
+                }
+                require("FAILED".equals(state));
+            } else {
+                require("SKIPPED".equals(state));
+            }
             return new SubmissionGrade.Benchmark(state,
                     "FAILED".equals(state) ? "MEASUREMENT_UNAVAILABLE" : "NOT_ACCEPTED", null, null, null);
         }
