@@ -18,6 +18,9 @@ spring:
     locations: classpath:db/migration
 
 app:
+  speed-ranking:
+    runner-url: ${CODELOBBY_SPEED_RANKING_RUNNER_URL:}
+    runner-key: ${CODELOBBY_SPEED_RANKING_RUNNER_KEY:}
   jwt:
     secret-base64: ${JWT_SECRET_BASE64}
   runner:
