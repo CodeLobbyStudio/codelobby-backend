@@ -33,6 +33,8 @@ public class LobbyFlowService {
     private final LobbySubmissionRepository submissions;
     private final LobbyTaskProgressRepository progress;
     private final SubmissionGradeStore grades;
+    private final SpeedRankingStore rankings;
+    private final SpeedRankingClient rankingRunner;
 
     public LobbyFlowService(
             LobbyRepository lobbyRepository,
@@ -40,7 +42,9 @@ public class LobbyFlowService {
             LobbyJoinCodeNormalizer joinCodeNormalizer,
             LobbySubmissionRepository submissions,
             LobbyTaskProgressRepository progress,
-            SubmissionGradeStore grades
+            SubmissionGradeStore grades,
+            SpeedRankingStore rankings,
+            SpeedRankingClient rankingRunner
     ) {
         this.lobbyRepository = lobbyRepository;
         this.memberRepository = memberRepository;
@@ -48,6 +52,8 @@ public class LobbyFlowService {
         this.submissions = submissions;
         this.progress = progress;
         this.grades = grades;
+        this.rankings = rankings;
+        this.rankingRunner = rankingRunner;
     }
 
     @Transactional
@@ -181,7 +187,7 @@ public class LobbyFlowService {
                 .toList();
 
         return RunnerClient.Run.prepare(task.versionId(request.language()), officialFiles,
-                task.getJavaPublicTests(), request);
+                task.getJavaPublicTests(), request).withFrozenSuite(rankings.publicSuite(task.getId()));
     }
 
     @Transactional
@@ -372,10 +378,17 @@ public class LobbyFlowService {
                         submitted.contains(task.getTaskId())))
                 .toList();
 
+        LobbyStatus status = lobby.effectiveStatus(now);
+        boolean showRanking = switch (status) {
+            case WAITING -> role == LobbyRole.HOST && rankingRunner.enabled()
+                    && lobby.getTasks().stream().anyMatch(LobbyFlowService::isolated);
+            case FINISHED -> rankings.existsForLobby(lobby.getId());
+            default -> false;
+        };
         return new LobbyDetailsResponse(lobby.getId(), lobby.getName(), lobby.getJoinCode(), lobby.getJoinUrl(),
-                lobby.effectiveStatus(now), role, lobby.getHost().getId(), lobby.getMaxParticipants(),
+                status, role, lobby.getHost().getId(), lobby.getMaxParticipants(),
                 lobby.getDurationMinutes(), lobby.getStartedAt(), lobby.getEndsAt(), lobby.getAllowedLanguages(), members,
-                tasks, role == LobbyRole.HOST ? participantProgress(lobby.getId(), orderedMembers) : null);
+                tasks, showRanking, role == LobbyRole.HOST ? participantProgress(lobby.getId(), orderedMembers) : null);
     }
 
     private List<LobbyDetailsResponse.ParticipantProgress> participantProgress(Long lobbyId, List<LobbyMember> members) {

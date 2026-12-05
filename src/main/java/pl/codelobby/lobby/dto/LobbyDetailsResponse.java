@@ -25,6 +25,7 @@ public record LobbyDetailsResponse(
         Set<ProgrammingLanguage> allowedLanguages,
         List<Member> members,
         List<Task> tasks,
+        boolean speedRankingAvailable,
         @JsonInclude(JsonInclude.Include.NON_NULL) List<ParticipantProgress> participantProgress
 ) {
     public record Member(Long userId, LobbyRole role) {

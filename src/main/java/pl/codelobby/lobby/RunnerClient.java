@@ -64,10 +64,10 @@ public class RunnerClient {
         RunReply reply;
         try {
             reply = client.post()
-                    .uri("/internal/v1/runs")
+                    .uri(run.frozenSuite() == null ? "/internal/v1/runs" : "/internal/v1/frozen-runs")
                     .header("X-CodeLobby-Internal-Key", internalKey)
                     .contentType(MediaType.APPLICATION_JSON)
-                    .body(request)
+                    .body(run.frozenSuite() == null ? request : new FrozenRun(request, run.frozenSuite()))
                     .retrieve()
                     .body(RunReply.class);
         } catch (RestClientResponseException exception) {
@@ -153,7 +153,7 @@ public class RunnerClient {
     }
 
     record Run(String taskVersionId, List<SourceFile> taskFiles, List<LobbyRunRequest.File> files,
-               JavaPublicTests tests) {
+               JavaPublicTests tests, String frozenSuite) {
         static Run prepare(String versionId, List<SourceFile> taskFiles, JavaPublicTests tests,
                            LobbyRunRequest request) {
             if (request.language() != ProgrammingLanguage.JAVA) {
@@ -181,7 +181,11 @@ public class RunnerClient {
             }
             WorkspaceEdits.validate(editablePaths, request.files(), false);
             WorkspaceEdits.validateEffectiveSize(taskFiles, request.files());
-            return new Run(versionId, taskFiles, request.files(), tests);
+            return new Run(versionId, taskFiles, request.files(), tests, null);
+        }
+
+        Run withFrozenSuite(String suite) {
+            return suite == null ? this : new Run(taskVersionId, taskFiles, files, tests, suite);
         }
     }
 
@@ -191,6 +195,8 @@ public class RunnerClient {
     private record RunEnvelope(String requestId, String taskVersionId, String language, List<SourceFile> taskFiles,
                                List<LobbyRunRequest.File> submissionFiles, List<Suite> testSuites, Limits limits) {
     }
+
+    private record FrozenRun(RunEnvelope request, String suite) {}
 
     private record Suite(String suiteId, String visibility, List<String> testFilePaths,
                          Execution execution, List<Case> cases) {
