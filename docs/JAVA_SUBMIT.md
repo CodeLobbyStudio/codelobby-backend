@@ -10,8 +10,9 @@ imply backend/Runner support for those languages.
 `docs/examples/create-java-task.json` contains a complete runnable example. Each
 Java language entry declares `javaPublicTests: {mainClass, testIds}` and optionally
 `javaHiddenTests: {mainClass, testIds}`. IDs are unique across both suites; their
-combined limit is 50. All VISIBLE_TEST files belong to the public suite and all
-HIDDEN_TEST files belong to the hidden suite. Both use JAVA_MAIN execution.
+combined limit is 200. All VISIBLE_TEST files belong to the public suite and all
+HIDDEN_TEST files belong to the hidden suite. Use JAVA_METHOD with method metadata
+and the Runner's Cases library to generate expected values outside participant execution.
 
 The lobby snapshots the sources, description and suite configuration when it is
 created. Changing the catalog later cannot change an already submitted attempt.
@@ -93,3 +94,43 @@ repeat-submit rejection, ownership checks and the host's archived result.
 Unit/integration tests cover response validation and redaction, backpressure,
 immutable snapshots, complete submissions, concurrent submits, lease recovery,
 stale response fencing, uncertain POST replay and explicit retry after job loss.
+
+## Speed ranking pilot
+
+Set `CODELOBBY_SPEED_RANKING_RUNNER_URL` to a Runner instance with Submit and
+speed ranking enabled. `CODELOBBY_SPEED_RANKING_RUNNER_KEY` optionally selects
+the ranking Runner's own internal key. Use separate Judge0 workers for the
+ranking Runner and the interactive Runner. Sharing an engine is suitable for
+an isolated local pilot. A ranking takes exclusive admission for its duration.
+
+While the lobby is waiting, the host uploads the reference files for a task
+through `POST /api/lobbies/{lobbyId}/speed-rankings/{taskId}/prepare`. The
+backend stores the validated reference and frozen inputs and answers in
+PostgreSQL. Ranked Run and Submit reuse those cases. The lobby start lock
+prevents replacement after the session starts. For ranked Submit the
+diagnostic benchmark reason is `PLANNED_LOBBY_RANKING`.
+
+The background worker claims completed lobbies, waits for all final grades
+and sends only accepted snapshots to the ranking Runner. Correctness errors
+still receive their normal verdict. An unresolved infrastructure failure
+blocks the ranking until grading is recovered. Job identity, leases and final
+results are persisted. Members read the table at
+`GET /api/lobbies/{lobbyId}/speed-rankings`; the response contains no reference
+files, case payloads or hidden diagnostics.
+
+A released table must contain all accepted entries. The published ranges
+depend on stable benchmark rounds and are marked as a pilot. Qualification
+requires independent held-out lobby sessions, measuring erroneous orderings
+and the resolution of control pairs with a known substantial difference.
+
+Use `python scripts/check_speed_ranking_pilot.py corpus.json --require-qualified`
+for a held-out corpus. The file contains `sessions` with unique `id` values
+and lists of `tables`. Each table contains a `result` returned by the lobby
+ranking API and `controls` with `first` and `second` user IDs and an
+`expected` value of `SAME` or `FASTER`. Register the controls before collecting
+the candidate results. For `FASTER`, establish at least 25% shorter CPU time
+with a separate reference experiment. Include both types in every session.
+Use representative tasks, workloads and sessions on the target hardware.
+Retries and multiple tables in one lobby are not separate independent sessions.
+The checker requires an upper one-sided 95% bound below 2% with zero erroneous
+sessions, and at least 90% resolution of substantial control differences.
