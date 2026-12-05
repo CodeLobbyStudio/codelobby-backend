@@ -1,4 +1,10 @@
 
+# Behind the web server on the production host (nginx, Caddy): FORWARD_HEADERS_STRATEGY=native
+# trusts X-Forwarded-For and -Proto from a proxy on this machine or the internal network only, so
+# limits count each visitor's own address and the session cookie knows the page is on HTTPS.
+server:
+  forward-headers-strategy: ${FORWARD_HEADERS_STRATEGY:none}
+
 spring:
   application:
     name: codelobby-backend
@@ -7,6 +13,13 @@ spring:
     url: jdbc:postgresql://${DB_HOST:127.0.0.1}:${DB_PORT:55433}/${DB_NAME:codelobby}
     username: ${DB_USER:codelobby}
     password: ${DB_PASSWORD}
+    hikari:
+      # Application sessions never sit in an open transaction or run one statement for long. The
+      # lobby event listener copies these options; Flyway's short migrations run within them.
+      data-source-properties:
+        options: "-c statement_timeout=30s -c idle_in_transaction_session_timeout=60s"
+        # A refused duplicate would otherwise put the row's values, such as an e-mail address, in the log.
+        logServerErrorDetail: false
 
   jpa:
     hibernate:
@@ -23,6 +36,38 @@ app:
     runner-key: ${CODELOBBY_SPEED_RANKING_RUNNER_KEY:}
   jwt:
     secret-base64: ${JWT_SECRET_BASE64}
+    # Access tokens are short: the page gets new ones with the session cookie (30 days, sliding).
+    access-token-ttl-minutes: ${JWT_ACCESS_TOKEN_MINUTES:15}
+  # "Kontynuuj z Google / GitHub" (OAuth code flow): client IDs and secrets; an empty pair
+  # turns that provider off.
+  google:
+    client-id: ${GOOGLE_CLIENT_ID:}
+    client-secret: ${GOOGLE_CLIENT_SECRET:}
+  github:
+    client-id: ${GITHUB_CLIENT_ID:}
+    client-secret: ${GITHUB_CLIENT_SECRET:}
+  microsoft:
+    client-id: ${MICROSOFT_CLIENT_ID:}
+    client-secret: ${MICROSOFT_CLIENT_SECRET:}
+  # The terms (Regulamin) in force; a new version makes everyone accept again at the next visit.
+  terms:
+    version: ${TERMS_VERSION:2026-12-17}
+  sign-in:
+    # The web app's addresses that may start a sign-in; the provider comes back to
+    # <origin>/api/auth/<provider>/callback.
+    origins: ${SIGN_IN_ALLOWED_ORIGINS:http://localhost:5187,http://127.0.0.1:5187}
+  # Account e-mails (confirmation and password links) over SMTP: Gmail (smtp.gmail.com, an app
+  # password), Resend (smtp.resend.com, user "resend", an API key), Brevo, Amazon SES. Without
+  # MAIL_HOST the links go to the log; MAIL_REQUIRED=true (the server) refuses to start then.
+  mail:
+    host: ${MAIL_HOST:}
+    port: ${MAIL_PORT:587}
+    username: ${MAIL_USERNAME:}
+    password: ${MAIL_PASSWORD:}
+    from: ${MAIL_FROM:}
+    # starttls (port 587), ssl (port 465) or none
+    security: ${MAIL_SECURITY:starttls}
+    required: ${MAIL_REQUIRED:false}
   runner:
     base-url: ${RUNNER_BASE_URL:http://127.0.0.1:8081}
     internal-key: ${CODELOBBY_INTERNAL_KEY:}

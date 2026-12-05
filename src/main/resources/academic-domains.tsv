@@ -1,0 +1,103 @@
+# Uczelnie i ich domeny poczty (adres w domenie lub jej poddomenie, np. student.pwr.edu.pl).
+# Źródło: instalacje USOS API (services/apisrv/installations, 12.2026) i duże uczelnie spoza USOS.
+# Każda inna domena .edu.pl też liczy się jako uczelniana, bez nazwy uczelni.
+amisns.edu.pl	AMISNS
+wab.edu.pl	Akademia Techniczno-Artystyczna Nauk Stosowanych w Warszawie
+awf.wroc.pl	AWF Wrocław
+ansb.pl	Akademia Nauk Stosowanych Stefana Batorego
+awf.krakow.pl	Akademia Wychowania Fizycznego w Krakowie
+pb.edu.pl	Politechnika Białostocka
+chat.edu.pl	Chrześcijańska Akademia Teologiczna w Warszawie
+ujd.edu.pl	Uniwersytet Jana Długosza w Częstochowie
+umlub.pl	Uniwersytet Medyczny w Lublinie
+at.edu.pl	Akademia Teatralna w Warszawie
+pwste.edu.pl	PANS w Jarosławiu
+sgh.waw.pl	Szkoła Główna Handlowa w Warszawie
+asp.katowice.pl	Akademia Sztuk Pięknych w Katowicach
+amu.edu.pl	Uniwersytet im. Adama Mickiewicza w Poznaniu
+ans.edu.pl	Akademia Nauk Stosowanych Angelusa Silesiusa
+wse.edu.pl	Wyższa Szkoła Ekonomiczna w Białymstoku
+tyszkiewicz.edu.pl	Bielska Wyższa Szkoła im. J. Tyszkiewicza
+pbs.edu.pl	Politechnika Bydgoska
+uksw.edu.pl	Uniwersytet Kardynała Stefana Wyszyńskiego
+uek.krakow.pl	Uniwersytet Ekonomiczny w Krakowie
+pcz.pl	Politechnika Częstochowska
+dsw.edu.pl	Uniwersytet Dolnośląski DSW
+amuz.bydgoszcz.pl	Akademia Muzyczna w Bydgoszczy
+apoz.edu.pl	Akademia Pożarnicza
+umg.edu.pl	Uniwersytet Morski w Gdyni
+prawowroclaw.edu.pl	Wyższa Szkoła Prawa
+wskm.edu.pl	Wyższa Szkoła Kadr Menedżerskich
+ans-gniezno.edu.pl	Akademia Nauk Stosowanych w Gnieźnie
+uj.edu.pl	Uniwersytet Jagielloński
+awf.katowice.pl	Akademia Wychowania Fizycznego w Katowicach
+ignatianum.edu.pl	Uniwersytet Ignatianum
+ukw.edu.pl	Uniwersytet Kazimierza Wielkiego
+tu.kielce.pl	Politechnika Świętokrzyska
+kpu.krosno.pl	Państwowa Akademia Nauk Stosowanych w Krośnie
+wat.edu.pl	Wojskowa Akademia Techniczna
+umk.pl	Uniwersytet Mikołaja Kopernika
+po.edu.pl	Politechnika Opolska
+pwt.wroc.pl	Papieski Wydział Teologiczny we Wrocławiu
+upjp2.edu.pl	Uniwersytet Papieski Jana Pawła II w Krakowie
+awf.poznan.pl	Akademia Wychowania Fizycznego w Poznaniu
+put.poznan.pl	Politechnika Poznańska
+ue.poznan.pl	Uniwersytet Ekonomiczny w Poznaniu
+prz.edu.pl	Politechnika Rzeszowska
+nwsm.pl	Wyższa Szkoła Medyczna we Wrocławiu
+polsl.pl	Politechnika Śląska
+ans.pila.pl	Akademia Nauk Stosowanych w Pile
+konin.edu.pl	Akademia Nauk Stosowanych w Koninie
+pans.glogow.pl	Państwowa Akademia Nauk Stosowanych w Głogowie
+ansleszno.pl	Akademia Nauk Stosowanych w Lesznie
+tu.koszalin.pl	Politechnika Koszalińska
+panschelm.edu.pl	Państwowa Akademia Nauk Stosowanych w Chełmie
+uth.edu.pl	Uczelnia Techniczno-Handlowa im. Heleny Chodkowskiej
+aps.edu.pl	Uniwersytet APS
+ur.krakow.pl	Uniwersytet Rolniczy w Krakowie
+uwb.edu.pl	Uniwersytet w Białymstoku
+ubb.edu.pl	Uniwersytet Bielsko-Bialski
+ue.katowice.pl	Uniwersytet Ekonomiczny w Katowicach
+wsge.edu.pl	Wyższa Szkoła Gospodarki Euroregionalnej
+uni.lodz.pl	Uniwersytet Łódzki
+umcs.pl	Uniwersytet Marii Curie-Skłodowskiej
+uni.opole.pl	Uniwersytet Opolski
+wsb.net.pl	Wyższa Szkoła Bezpieczeństwa
+uws.edu.pl	Uniwersytet w Siedlcach
+us.edu.pl	Uniwersytet Śląski w Katowicach
+uwm.edu.pl	Uniwersytet Warmińsko-Mazurski w Olsztynie
+uw.edu.pl	Uniwersytet Warszawski
+uni.wroc.pl	Uniwersytet Wrocławski
+uken.krakow.pl	Uniwersytet Komisji Edukacji Narodowej
+osw.edu.pl	Akademia Finansów i Biznesu Vistula
+pw.edu.pl	Politechnika Warszawska
+ue.wroc.pl	Uniwersytet Ekonomiczny we Wrocławiu
+pwr.edu.pl	Politechnika Wrocławska
+umw.edu.pl	Uniwersytet Medyczny we Wrocławiu
+upwr.edu.pl	Uniwersytet Przyrodniczy we Wrocławiu
+wste.edu.pl	Wyższa Szkoła Turystyki i Ekologii
+up-sanok.edu.pl	Uczelnia Państwowa w Sanoku
+pwsip.edu.pl	Akademia Łomżyńska
+chopin.edu.pl	Uniwersytet Muzyczny Fryderyka Chopina
+vistula.edu.pl	Akademia Finansów i Biznesu Vistula
+apeiron.edu.pl	Wyższa Szkoła Bezpieczeństwa Publicznego i Indywidualnego „Apeiron”
+aws.edu.pl	Wyższa Szkoła Kryminologii i Penitencjarystyki w Warszawie
+agh.edu.pl	Akademia Górniczo-Hutnicza w Krakowie
+pg.edu.pl	Politechnika Gdańska
+ug.edu.pl	Uniwersytet Gdański
+gumed.edu.pl	Gdański Uniwersytet Medyczny
+p.lodz.pl	Politechnika Łódzka
+pk.edu.pl	Politechnika Krakowska
+pollub.pl	Politechnika Lubelska
+zut.edu.pl	Zachodniopomorski Uniwersytet Technologiczny w Szczecinie
+usz.edu.pl	Uniwersytet Szczeciński
+ur.edu.pl	Uniwersytet Rzeszowski
+uz.zgora.pl	Uniwersytet Zielonogórski
+sggw.edu.pl	Szkoła Główna Gospodarstwa Wiejskiego
+wum.edu.pl	Warszawski Uniwersytet Medyczny
+ump.edu.pl	Uniwersytet Medyczny w Poznaniu
+up.poznan.pl	Uniwersytet Przyrodniczy w Poznaniu
+umed.lodz.pl	Uniwersytet Medyczny w Łodzi
+kozminski.edu.pl	Akademia Leona Koźmińskiego
+swps.edu.pl	Uniwersytet SWPS
+pja.edu.pl	Polsko-Japońska Akademia Technik Komputerowych
