@@ -37,6 +37,16 @@ public class Lobby {
     @Column(name = "ends_at")
     private Instant endsAt;
 
+    @Column(name = "results_published_at")
+    private Instant resultsPublishedAt;
+
+    @Column(name = "evaluation_requested_at")
+    private Instant evaluationRequestedAt;
+
+    /** Counted by database triggers whenever anything visible in the lobby changes; never written here. */
+    @Column(name = "version", nullable = false, insertable = false, updatable = false)
+    private long version;
+
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
@@ -53,6 +63,8 @@ public class Lobby {
 
     static final int DEFAULT_MAX_PARTICIPANTS = 10;
     static final int DEFAULT_DURATION_MINUTES = 30;
+    /** The longest a session may last with all the time the host added (V34 checks it too). */
+    static final int MAX_SESSION_MINUTES = 240;
 
     @Column(name = "max_participants", nullable = false)
     private int maxParticipants;
@@ -96,6 +108,10 @@ public class Lobby {
         return durationMinutes;
     }
 
+    public long getVersion() {
+        return version;
+    }
+
     public Long getId() {
         return id;
     }
@@ -129,6 +145,19 @@ public class Lobby {
         endsAt = now.plus(durationMinutes, ChronoUnit.MINUTES);
     }
 
+    /**
+     * More time for a running session. The duration grows with the end, so the time left is still a
+     * part of the whole; false when the session would last longer than it may.
+     */
+    boolean extend(int minutes) {
+        if (durationMinutes + minutes > MAX_SESSION_MINUTES) {
+            return false;
+        }
+        durationMinutes += minutes;
+        endsAt = endsAt.plus(minutes, ChronoUnit.MINUTES);
+        return true;
+    }
+
     void finish(Instant now) {
         status = LobbyStatus.FINISHED;
         if (now.isBefore(endsAt)) {
@@ -142,6 +171,25 @@ public class Lobby {
 
     Instant getEndsAt() {
         return endsAt;
+    }
+
+    boolean resultsPublished() {
+        return resultsPublishedAt != null;
+    }
+
+    void publishResults(Instant now) {
+        resultsPublishedAt = now;
+    }
+
+    boolean evaluationRequested() {
+        return evaluationRequestedAt != null;
+    }
+
+    /** The host started the tests and the speed ranking of the finished session. */
+    void requestEvaluation(Instant now) {
+        if (evaluationRequestedAt == null) {
+            evaluationRequestedAt = now;
+        }
     }
 
     Set<ProgrammingLanguage> getAllowedLanguages() {

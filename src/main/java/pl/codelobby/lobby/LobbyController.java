@@ -2,26 +2,34 @@ package pl.codelobby.lobby;
 
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import pl.codelobby.auth.User;
 import pl.codelobby.auth.UserRepository;
 import pl.codelobby.common.error.ApiException;
 import pl.codelobby.lobby.dto.CreateLobbyRequest;
 import pl.codelobby.lobby.dto.CreateLobbyResponse;
+import pl.codelobby.lobby.dto.ExtendLobbyRequest;
 import pl.codelobby.lobby.dto.JoinLobbyRequest;
 import pl.codelobby.lobby.dto.LobbyDetailsResponse;
+import pl.codelobby.lobby.dto.LobbyDraftRequest;
 import pl.codelobby.lobby.dto.LobbyRunRequest;
 import pl.codelobby.lobby.dto.LobbyRunResponse;
 import pl.codelobby.lobby.dto.LobbySubmissionReview;
+import pl.codelobby.lobby.dto.LobbySubmissionGrade;
 import pl.codelobby.lobby.dto.LobbySubmissionSummary;
 import pl.codelobby.lobby.dto.LobbySummaryResponse;
 import pl.codelobby.lobby.dto.LobbyWorkspaceResponse;
@@ -29,6 +37,7 @@ import pl.codelobby.lobby.dto.SubmissionGrade;
 import pl.codelobby.task.ProgrammingLanguage;
 
 import java.util.List;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/api/lobbies")
@@ -38,17 +47,20 @@ public class LobbyController {
     private final UserRepository userRepository;
     private final LobbyFlowService lobbyFlowService;
     private final RunnerClient runnerClient;
+    private final LobbyEvents lobbyEvents;
 
     public LobbyController(
             LobbyJoinCodeService lobbyJoinCodeService,
             UserRepository userRepository,
             LobbyFlowService lobbyFlowService,
-            RunnerClient runnerClient
+            RunnerClient runnerClient,
+            LobbyEvents lobbyEvents
     ) {
         this.lobbyJoinCodeService = lobbyJoinCodeService;
         this.userRepository = userRepository;
         this.lobbyFlowService = lobbyFlowService;
         this.runnerClient = runnerClient;
+        this.lobbyEvents = lobbyEvents;
     }
 
     @PostMapping
@@ -101,12 +113,49 @@ public class LobbyController {
         return lobbyFlowService.details(lobbyId, getAuthenticatedUser(jwt).getId());
     }
 
+    /** Only before the session starts; the members' open pages hear of it and then get 404. */
+    @DeleteMapping("/{lobbyId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void deleteLobby(@AuthenticationPrincipal Jwt jwt, @PathVariable Long lobbyId) {
+        lobbyFlowService.delete(lobbyId, getUserId(jwt));
+    }
+
+    /** A participant leaves before the session starts; the host's page hears of it. */
+    @DeleteMapping("/{lobbyId}/members/me")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void leaveLobby(@AuthenticationPrincipal Jwt jwt, @PathVariable Long lobbyId) {
+        lobbyFlowService.leave(lobbyId, getUserId(jwt));
+    }
+
+    /**
+     * Server-sent events: "retry: 3000" and the current version first, then one "lobby" event
+     * (id = version) per change and a ": ping" comment every 20 seconds. Members only, like
+     * GET /{lobbyId}. The event says that something changed; the client reloads what it shows.
+     * When the lobby is deleted, one more event comes and the stream ends.
+     */
+    @GetMapping(path = "/{lobbyId}/events", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    public ResponseEntity<SseEmitter> lobbyEvents(@AuthenticationPrincipal Jwt jwt, @PathVariable Long lobbyId) {
+        lobbyFlowService.requireMember(lobbyId, getUserId(jwt));
+        // Reverse proxies (nginx) must pass every event on at once instead of buffering the stream.
+        return ResponseEntity.ok().header("X-Accel-Buffering", "no").body(lobbyEvents.subscribe(lobbyId));
+    }
+
     @PostMapping("/{lobbyId}/start")
     public LobbyDetailsResponse startLobby(
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable Long lobbyId
     ) {
         return lobbyFlowService.start(lobbyId, getAuthenticatedUser(jwt).getId());
+    }
+
+    /** More time for everyone in the running session. */
+    @PostMapping("/{lobbyId}/extend")
+    public LobbyDetailsResponse extendLobby(
+            @AuthenticationPrincipal Jwt jwt,
+            @PathVariable Long lobbyId,
+            @Valid @RequestBody ExtendLobbyRequest request
+    ) {
+        return lobbyFlowService.extend(lobbyId, getUserId(jwt), request.minutes());
     }
 
     @PostMapping("/{lobbyId}/finish")
@@ -164,6 +213,28 @@ public class LobbyController {
         return lobbyFlowService.listSubmissions(lobbyId, getAuthenticatedUser(jwt).getId());
     }
 
+    @PutMapping("/{lobbyId}/tasks/{taskId}/draft")
+    public Map<String, Long> saveDraft(@AuthenticationPrincipal Jwt jwt, @PathVariable Long lobbyId,
+                                       @PathVariable Long taskId, @Valid @RequestBody LobbyDraftRequest request) {
+        return Map.of("revision", lobbyFlowService.saveDraft(lobbyId, taskId, getUserId(jwt), request));
+    }
+
+    @PostMapping("/{lobbyId}/evaluate")
+    public LobbyDetailsResponse requestEvaluation(@AuthenticationPrincipal Jwt jwt, @PathVariable Long lobbyId) {
+        return lobbyFlowService.requestEvaluation(lobbyId, getUserId(jwt));
+    }
+
+    /** "Uruchom testy ponownie": every solution graded again and the speed ranking measured again. */
+    @PostMapping("/{lobbyId}/evaluate/again")
+    public LobbyDetailsResponse rerunEvaluation(@AuthenticationPrincipal Jwt jwt, @PathVariable Long lobbyId) {
+        return lobbyFlowService.rerunEvaluation(lobbyId, getUserId(jwt));
+    }
+
+    @PostMapping("/{lobbyId}/results/publish")
+    public LobbyDetailsResponse publishResults(@AuthenticationPrincipal Jwt jwt, @PathVariable Long lobbyId) {
+        return lobbyFlowService.publishResults(lobbyId, getUserId(jwt));
+    }
+
     @GetMapping("/{lobbyId}/submissions/{submissionId}")
     public List<LobbyRunRequest.File> submissionFiles(
             @AuthenticationPrincipal Jwt jwt,
@@ -200,6 +271,11 @@ public class LobbyController {
     public SubmissionGrade submissionGrade(@AuthenticationPrincipal Jwt jwt, @PathVariable Long lobbyId,
                                             @PathVariable Long submissionId) {
         return lobbyFlowService.submissionGrade(lobbyId, submissionId, getAuthenticatedUser(jwt).getId());
+    }
+
+    @GetMapping("/{lobbyId}/grades")
+    public List<LobbySubmissionGrade> lobbyGrades(@AuthenticationPrincipal Jwt jwt, @PathVariable Long lobbyId) {
+        return lobbyFlowService.lobbyGrades(lobbyId, getUserId(jwt));
     }
 
     @PostMapping("/{lobbyId}/submissions/{submissionId}/grading")

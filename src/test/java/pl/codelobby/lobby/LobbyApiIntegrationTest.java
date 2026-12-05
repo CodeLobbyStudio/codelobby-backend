@@ -48,6 +48,8 @@ class LobbyApiIntegrationTest {
     @Autowired JwtService jwt;
     @Autowired TaskService tasks;
     @Autowired LobbyFlowService flow;
+    @Autowired LobbyRepository lobbies;
+    @Autowired org.springframework.transaction.support.TransactionTemplate transactions;
     User host, student, outsider;
     String hostToken, studentToken, outsiderToken;
     long first, second;
@@ -115,7 +117,8 @@ class LobbyApiIntegrationTest {
         long id = create("[" + first + "]", 2, 5);
         String code = flow.details(id, host.getId()).joinCode();
         join(studentToken, "  " + code.toLowerCase(java.util.Locale.ROOT) + "  ").andExpect(status().isOk());
-        join(studentToken, code).andExpect(status().isOk()).andExpect(jsonPath("$.members.length()").value(2));
+        join(studentToken, code).andExpect(status().isOk()).andExpect(jsonPath("$.memberCount").value(2))
+                .andExpect(jsonPath("$.members.length()").value(1));
         join(outsiderToken, code).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("LOBBY_FULL"));
         join(outsiderToken, "bad!").andExpect(status().isBadRequest());
         mvc.perform(get("/api/lobbies/{id}", id).header("Authorization", "Bearer " + outsiderToken))
@@ -133,23 +136,49 @@ class LobbyApiIntegrationTest {
     }
 
     @Test
-    void showsTheWaitingRoomToTwoParticipantsAndRejectsLateOrUnknownJoins() throws Exception {
+    void showsTheWaitingRoomToTwoParticipantsAndRejectsUnknownJoinsAndOnesAfterTheEnd() throws Exception {
         long id = create("[" + first + "]", 3, 5);
         String code = flow.details(id, host.getId()).joinCode();
+        mvc.perform(post("/api/users/me").header("Authorization", "Bearer " + studentToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"firstName\":\"Anna\",\"lastName\":\"Kowalska\"}"))
+                .andExpect(status().isOk());
+        // The number comes from a university address Google or GitHub verified.
+        jdbc.update("""
+                UPDATE app_users SET academic_email = '001234@student.pwr.edu.pl',
+                    academic_institution = 'Politechnika Wrocławska', academic_student = TRUE,
+                    academic_verified_at = now(), student_number = '001234'
+                WHERE id = ?""", student.getId());
         join(studentToken, code).andExpect(status().isOk());
         join(outsiderToken, code).andExpect(status().isOk());
         for (String token : List.of(hostToken, studentToken, outsiderToken)) {
-            String json = mvc.perform(get("/api/lobbies/{id}", id).header("Authorization", "Bearer " + token))
-                    .andExpect(status().isOk()).andExpect(jsonPath("$.members.length()").value(3))
-                    .andExpect(jsonPath("$.tasks[0].taskId").value(first))
-                    .andReturn().getResponse().getContentAsString();
+            var response = mvc.perform(get("/api/lobbies/{id}", id).header("Authorization", "Bearer " + token))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.memberCount").value(3))
+                    .andExpect(jsonPath("$.tasks[0].taskId").value(first));
+            if (token.equals(hostToken)) {
+                response.andExpect(jsonPath("$.members.length()").value(3))
+                        .andExpect(jsonPath("$.members[1].displayName").value("Anna Kowalska"))
+                        .andExpect(jsonPath("$.members[1].email").doesNotExist())
+                        .andExpect(jsonPath("$.participantProgress[0].studentNumber").value("001234"))
+                        .andExpect(jsonPath("$.participantProgress[1].studentNumber").doesNotExist());
+            } else {
+                response.andExpect(jsonPath("$.members.length()").value(1))
+                        .andExpect(jsonPath("$.members[1]").doesNotExist())
+                        .andExpect(jsonPath("$.participantProgress").doesNotExist());
+            }
+            String json = response.andReturn().getResponse().getContentAsString();
             for (String secret : List.of("password", "private-source-913", "HiddenTests.java")) assertFalse(json.contains(secret));
         }
         User late = users.saveAndFlush(new User("late-api@example.test", "hash"));
         String lateToken = jwt.generateAccessToken(late);
         join(lateToken, code.equals("ZZZZZZZZ") ? "YYYYYYYY" : "ZZZZZZZZ").andExpect(status().isNotFound());
         flow.start(id, host.getId());
+        flow.finish(id, host.getId());
         join(lateToken, code).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("LOBBY_NOT_WAITING"));
+        mvc.perform(get("/api/lobbies/{id}", id).header("Authorization", "Bearer " + hostToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("FINISHED"))
+                .andExpect(jsonPath("$.participantProgress[0].studentNumber").value("001234"));
         mvc.perform(get("/api/lobbies/{id}", id)).andExpect(status().isUnauthorized());
         mvc.perform(get("/api/lobbies/{id}", Long.MAX_VALUE).header("Authorization", "Bearer " + hostToken))
                 .andExpect(status().isNotFound());
@@ -201,6 +230,37 @@ class LobbyApiIntegrationTest {
         mvc.perform(get(path).header("Authorization", "Bearer " + studentToken)).andExpect(status().isConflict());
         assertEquals(LobbyStatus.FINISHED, flow.details(id, host.getId()).status());
         join(outsiderToken, flow.details(id, host.getId()).joinCode()).andExpect(status().isConflict());
+    }
+
+    @Test
+    void snapshotsTheTasksReferencesUnderTheKeysTheRunnerReports() throws Exception {
+        var references = List.of(
+                new pl.codelobby.task.JavaReference("Słaby", false,
+                        List.of(new pl.codelobby.task.JavaReference.File("src/Solution.java", "slow"))),
+                new pl.codelobby.task.JavaReference("Średni", true,
+                        List.of(new pl.codelobby.task.JavaReference.File("src/Solution.java", "medium"))),
+                new pl.codelobby.task.JavaReference("Dobry", false,
+                        List.of(new pl.codelobby.task.JavaReference.File("src/Solution.java", "fast"))));
+        var variants = List.of(ProgrammingLanguage.JAVA, ProgrammingLanguage.CPP).stream().map(language ->
+                new TaskLanguageRequest(language, List.of(
+                        new TaskFileRequest("src/Solution.java", TaskFileType.EDITABLE, "starter"),
+                        new TaskFileRequest("tests/HiddenTests.java", TaskFileType.HIDDEN_TEST, "private")),
+                        null, null, language == ProgrammingLanguage.JAVA ? references : null)).toList();
+        long ranked = tasks.createTask(host.getId(),
+                new CreateTaskRequest("Ranked", "Description", TaskDifficulty.EASY, variants));
+        long id = create("[" + ranked + "," + first + "]", 20, 120);
+
+        transactions.executeWithoutResult(status -> {
+            var lobbyTasks = lobbies.findById(id).orElseThrow().getTasks();
+            var withReferences = lobbyTasks.stream().filter(task -> task.getTaskId() == ranked).findFirst().orElseThrow();
+            assertEquals(references, withReferences.getJavaReferences());
+            assertEquals(List.of(new SpeedRanking.Slot("R1", "Słaby", false),
+                    new SpeedRanking.Slot("MEDIUM", "Średni", true),
+                    new SpeedRanking.Slot("R3", "Dobry", false)), SpeedRankingService.slots(withReferences));
+            var plain = lobbyTasks.stream().filter(task -> task.getTaskId() == first).findFirst().orElseThrow();
+            assertEquals(List.of("SLOW", "MEDIUM", "FAST"),
+                    SpeedRankingService.slots(plain).stream().map(SpeedRanking.Slot::key).toList());
+        });
     }
 
     private long task(User author, String title) {
