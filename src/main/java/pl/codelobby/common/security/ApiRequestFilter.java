@@ -1,5 +1,7 @@
 package pl.codelobby.common.security;
 
+import jakarta.servlet.AsyncEvent;
+import jakarta.servlet.AsyncListener;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ReadListener;
 import jakarta.servlet.ServletException;
@@ -33,9 +35,21 @@ import java.util.Locale;
 public final class ApiRequestFilter extends OncePerRequestFilter {
     static final int MAX_API_BYTES = 8 * 1024 * 1024;
     static final int MAX_AUTH_BYTES = 16 * 1024;
-    private final RequestBudget budget = new RequestBudget();
+    private static final java.util.regex.Pattern EVENTS = java.util.regex.Pattern.compile("/api/lobbies/\\d+/events");
+    /** A page collecting its session after signing in with a provider (Google, GitHub). */
+    private static final java.util.regex.Pattern PROVIDER_SESSION =
+            java.util.regex.Pattern.compile("/api/auth/[a-z]+/session");
+    private final RequestBudget budget;
     private final JsonMapper json =
             JsonMapper.builder().enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION).build();
+
+    public ApiRequestFilter() {
+        this(new RequestBudget());
+    }
+
+    ApiRequestFilter(RequestBudget budget) {
+        this.budget = budget;
+    }
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
@@ -46,35 +60,54 @@ public final class ApiRequestFilter extends OncePerRequestFilter {
     protected void doFilterInternal(
             HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
-        response.setHeader("Cache-Control", "no-store");
+        String path = path(request);
+        boolean get = "GET".equals(request.getMethod());
+        boolean events = get && EVENTS.matcher(path).matches();
+        // Lobby reads carry a shallow ETag: the browser may keep them but must revalidate (304).
+        response.setHeader("Cache-Control", get && !events
+                && (path.equals("/api/lobbies") || path.startsWith("/api/lobbies/")) ? "no-cache, private" : "no-store");
         var authentication = SecurityContextHolder.getContext().getAuthentication();
-        if (!"POST".equals(request.getMethod())) {
+        if (events && authentication instanceof JwtAuthenticationToken) {
+            stream(request, response, chain, authentication.getName());
+            return;
+        }
+        boolean draft = "PUT".equals(request.getMethod()) && path.matches("/api/lobbies/\\d+/tasks/\\d+/draft");
+        // Saving an edited task carries a whole project, so it gets the same limits as creating one.
+        boolean taskUpdate = "PUT".equals(request.getMethod()) && path.matches("/api/tasks/\\d+");
+        // Deleting changes data like a POST does; it never takes one of the many read permits.
+        boolean delete = "DELETE".equals(request.getMethod());
+        if (!"POST".equals(request.getMethod()) && !draft && !taskUpdate && !delete) {
             if (!(authentication instanceof JwtAuthenticationToken)) {
                 chain.doFilter(request, response);
                 return;
             }
             try (var read = budget.acquire(RequestBudget.Scope.READ, authentication.getName())) {
-                if (read == null) limited(response);
+                if (read == null) limited(response, RequestBudget.Scope.READ, authentication.getName());
                 else chain.doFilter(request, response);
             }
             return;
         }
-        String path = path(request);
         boolean login = path.equals("/api/auth/login");
         boolean register = path.equals("/api/auth/register");
+        // Signing in with a provider: limited like a login, by address (there is no e-mail in the body).
+        boolean provider = PROVIDER_SESSION.matcher(path).matches();
+        // Links and codes from e-mails and asking for one: before there is a session, limited by address.
+        boolean emailLink = path.startsWith("/api/auth/email/") || path.startsWith("/api/auth/password/")
+                || path.equals("/api/auth/refresh") || path.equals("/api/auth/logout");
+        boolean signIn = login || register || provider || emailLink;
         // Leave unauthenticated protected requests to Spring Security; never consume their bodies.
-        if (!login && !register && !(authentication instanceof JwtAuthenticationToken)) {
+        if (!signIn && !(authentication instanceof JwtAuthenticationToken)) {
             chain.doFilter(request, response);
             return;
         }
-        String identity = login || register ? request.getRemoteAddr() : authentication.getName();
-        var scope = scope(path);
+        String identity = signIn ? request.getRemoteAddr() : authentication.getName();
+        var scope = draft ? RequestBudget.Scope.DRAFT : scope(path);
         try (var admission = budget.acquire(scope, identity)) {
             if (admission == null) {
-                limited(response);
+                limited(response, scope, identity);
                 return;
             }
-            int maximum = login || register ? MAX_AUTH_BYTES : MAX_API_BYTES;
+            int maximum = signIn ? MAX_AUTH_BYTES : MAX_API_BYTES;
             if (request.getContentLengthLong() > maximum) {
                 reject(response, 413, "PAYLOAD_TOO_LARGE", "Request body exceeds the allowed size");
                 return;
@@ -127,18 +160,55 @@ public final class ApiRequestFilter extends OncePerRequestFilter {
                 reject(response, 400, "INVALID_REQUEST_BODY", "Request body is missing or invalid");
                 return;
             }
-            try (var attempt =
-                    budget.acquire(
-                            RequestBudget.Scope.LOGIN_ACCOUNT, identity + ":" + digest(account))) {
-                if (attempt == null) limited(response);
+            String key = identity + ":" + digest(account);
+            try (var attempt = budget.acquire(RequestBudget.Scope.LOGIN_ACCOUNT, key)) {
+                if (attempt == null) limited(response, RequestBudget.Scope.LOGIN_ACCOUNT, key);
                 else chain.doFilter(bounded, response);
             }
         }
     }
 
+    /**
+     * An event stream stays open for up to half an hour. It holds a STREAM permit (a few per user)
+     * until the asynchronous response ends, never one of the READ permits used by ordinary polling.
+     */
+    private void stream(HttpServletRequest request, HttpServletResponse response, FilterChain chain,
+            String user) throws ServletException, IOException {
+        var lease = budget.acquire(RequestBudget.Scope.STREAM, user);
+        if (lease == null) {
+            limited(response, RequestBudget.Scope.STREAM, user);
+            return;
+        }
+        boolean handedOver = false;
+        try {
+            chain.doFilter(request, response);
+            if (request.isAsyncStarted()) {
+                request.getAsyncContext().addListener(new AsyncListener() {
+                    @Override public void onComplete(AsyncEvent event) { lease.close(); }
+                    @Override public void onTimeout(AsyncEvent event) { lease.close(); }
+                    @Override public void onError(AsyncEvent event) { lease.close(); }
+                    @Override public void onStartAsync(AsyncEvent event) {}
+                });
+                handedOver = true;
+            }
+        } finally {
+            if (!handedOver) lease.close();
+        }
+    }
+
     private static RequestBudget.Scope scope(String path) {
-        if (path.equals("/api/auth/login")) return RequestBudget.Scope.LOGIN;
-        if (path.equals("/api/auth/register")) return RequestBudget.Scope.REGISTER;
+        if (path.equals("/api/auth/login") || PROVIDER_SESSION.matcher(path).matches()
+                || path.equals("/api/auth/email/verify") || path.equals("/api/auth/email/code/verify")
+                || path.equals("/api/auth/password/reset")) {
+            return RequestBudget.Scope.LOGIN;
+        }
+        if (path.equals("/api/auth/refresh") || path.equals("/api/auth/logout")) return RequestBudget.Scope.SESSION;
+        // They send an e-mail: limited like registering.
+        if (path.equals("/api/auth/register") || path.equals("/api/auth/password/forgot")
+                || path.equals("/api/auth/email/code") || path.equals("/api/auth/email/code/resend")) {
+            return RequestBudget.Scope.REGISTER;
+        }
+        if (path.equals("/api/auth/email/start")) return RequestBudget.Scope.EMAIL_START;
         if (path.endsWith("/run") || path.endsWith("/evaluation") || path.endsWith("/submission"))
             return RequestBudget.Scope.EXECUTION;
         if (path.equals("/api/lobbies/join")) return RequestBudget.Scope.JOIN;
@@ -152,8 +222,9 @@ public final class ApiRequestFilter extends OncePerRequestFilter {
                 : request.getServletPath();
     }
 
-    private void limited(HttpServletResponse response) throws IOException {
-        response.setHeader("Retry-After", "60");
+    private void limited(HttpServletResponse response, RequestBudget.Scope scope, String identity)
+            throws IOException {
+        response.setHeader("Retry-After", Long.toString(budget.retryAfterSeconds(scope, identity)));
         reject(response, 429, "RATE_LIMIT_EXCEEDED", "Too many requests; wait before trying again");
     }
 
