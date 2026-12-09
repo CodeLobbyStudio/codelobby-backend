@@ -136,13 +136,17 @@ def main():
     request(base_url, submission_path, (400,), token=participant, body=payload([]))
 
     def submit(_):
-        return request(base_url, submission_path, (201, 409), token=participant, body=payload(solution))
+        return request(base_url, submission_path, (201, 409, 429), token=participant, body=payload(solution))
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=2) as executor:
         submissions = dict(executor.map(submit, range(2)))
 
-    require(set(submissions) == {201, 409}, "Exactly one concurrent submission must succeed")
-    require(submissions[409]["code"] == "TASK_ALREADY_SUBMITTED", "Submitting twice must be blocked")
+    require(len(submissions) == 2 and 201 in submissions, "Exactly one concurrent submission must succeed")
+    rejected = next(status for status in submissions if status != 201)
+    expected_error = {409: "TASK_ALREADY_SUBMITTED", 429: "RATE_LIMIT_EXCEEDED"}[rejected]
+    require(submissions[rejected]["code"] == expected_error, "Unexpected concurrent submission rejection")
+    _, repeated = request(base_url, submission_path, (409,), token=participant, body=payload(solution))
+    require(repeated["code"] == "TASK_ALREADY_SUBMITTED", "Submitting twice must be blocked")
     _, locked = request(base_url, workspace_path, (409,), token=participant, post=True)
     require(locked["code"] == "TASK_ALREADY_SUBMITTED", "Opening a submitted task must be blocked")
     _, blocked_run = request(base_url, task_path + "/run", (409,), token=participant, body=payload(solution))
