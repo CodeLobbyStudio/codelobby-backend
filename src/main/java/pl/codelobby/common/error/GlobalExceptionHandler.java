@@ -3,14 +3,19 @@ package pl.codelobby.common.error;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.TypeMismatchException;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.ServletRequestBindingException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.context.request.async.AsyncRequestNotUsableException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import java.time.Instant;
@@ -31,9 +36,14 @@ public class GlobalExceptionHandler {
                 Instant.now()
         );
 
-        return ResponseEntity
+        // Explicit JSON: a refused event stream (Accept: text/event-stream) still gets its status and code.
+        var answer = ResponseEntity
                 .status(exception.getStatus())
-                .body(response);
+                .contentType(MediaType.APPLICATION_JSON);
+        if (exception instanceof RetryLaterException later) {
+            answer.header(HttpHeaders.RETRY_AFTER, Long.toString(later.getRetryAfterSeconds()));
+        }
+        return answer.body(response);
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
@@ -75,6 +85,19 @@ public class GlobalExceptionHandler {
                 .body(response);
     }
 
+    /** "/lobbies/abc", a page number that is not a number, a parameter left out: a wrong request, not our failure. */
+    @ExceptionHandler({TypeMismatchException.class, ServletRequestBindingException.class})
+    public ResponseEntity<ApiErrorResponse> handleInvalidParameter(Exception exception) {
+        return ResponseEntity
+                .badRequest()
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(new ApiErrorResponse(
+                        "VALIDATION_ERROR",
+                        "A request parameter is missing or invalid",
+                        Instant.now()
+                ));
+    }
+
     @ExceptionHandler(NoResourceFoundException.class)
     public ResponseEntity<ApiErrorResponse> handleResourceNotFound(
             NoResourceFoundException exception
@@ -88,6 +111,12 @@ public class GlobalExceptionHandler {
         return ResponseEntity
                 .status(HttpStatus.NOT_FOUND)
                 .body(response);
+    }
+
+    /** The client left an open (event stream) response; there is nobody to answer. */
+    @ExceptionHandler(AsyncRequestNotUsableException.class)
+    public void handleClientGone(AsyncRequestNotUsableException exception) {
+        log.debug("Client disconnected: {}", exception.getMessage());
     }
 
     @ExceptionHandler(Exception.class)
