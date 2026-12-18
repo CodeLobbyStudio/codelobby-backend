@@ -19,6 +19,9 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
 import org.springframework.security.oauth2.jwt.*;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.mockito.ArgumentCaptor;
+import pl.codelobby.common.error.ApiException;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.testcontainers.junit.jupiter.Container;
@@ -75,14 +78,24 @@ class AuthRegistrationIntegrationTest {
     @Autowired
     private JwtService jwtService;
 
+    @MockitoBean
+    private AccountMailer mailer;
+
     @Test
     void shouldTrimEmailBeforeHttpRegistrationValidation() throws Exception {
         mockMvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON)
-                        .content(registerJson("  PADDED@example.com  ", "Password123!")))
-                .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.email").value("padded@example.com"));
+                        .content(registerJson("  PADDED@poczta.pl  ", "Password123!")))
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.email").value("padded@poczta.pl"))
+                .andDo(this::keepTicket);
+        // Not confirmed yet: asking again so soon waits; once confirmed, the address is taken.
         mockMvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON)
-                        .content(registerJson("  padded@EXAMPLE.COM  ", "Password123!")))
+                        .content(registerJson("  padded@POCZTA.PL  ", "Password123!")))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(jsonPath("$.code").value("EMAIL_SENT_RECENTLY"));
+        confirm("padded@poczta.pl");
+        mockMvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON)
+                        .content(registerJson("  padded@POCZTA.PL  ", "Password123!")))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("EMAIL_ALREADY_EXISTS"));
         assertEquals(1, userRepository.count());
@@ -90,9 +103,9 @@ class AuthRegistrationIntegrationTest {
 
     @Test
     void shouldTrimEmailBeforeHttpLoginValidation() throws Exception {
-        userRepository.saveAndFlush(new User("padded@example.com", passwordEncoder.encode("Password123!")));
+        userRepository.saveAndFlush(verified(new User("padded@poczta.pl", passwordEncoder.encode("Password123!"))));
         mockMvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
-                        .content(registerJson("  PADDED@example.com  ", "Password123!")))
+                        .content(registerJson("  PADDED@poczta.pl  ", "Password123!")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.accessToken").isNotEmpty());
     }
@@ -100,42 +113,46 @@ class AuthRegistrationIntegrationTest {
     @Test
     void shouldNormalizeWhitespaceAndCaseAtTheServiceBoundary() {
         var result = authService.register(new RegisterRequest(
-                "  MIXED@example.com  ", "Password123!"));
-        assertEquals("mixed@example.com", result.email());
-        assertEquals(result.id(), authService.authenticate(new LoginRequest(
-                "  MIXED@example.com  ", "Password123!")).getId());
+                "  MIXED@poczta.pl  ", "Password123!"), "203.0.113.7");
+        assertEquals("mixed@poczta.pl", result.email());
+        var unconfirmed = assertThrows(ApiException.class, () -> authService.authenticate(new LoginRequest(
+                "  MIXED@poczta.pl  ", "Password123!")));
+        assertEquals("EMAIL_NOT_VERIFIED", unconfirmed.getCode());
+        User user = userRepository.saveAndFlush(verified(userRepository.findByEmail("mixed@poczta.pl").orElseThrow()));
+        assertEquals(user.getId(), authService.authenticate(new LoginRequest(
+                "  MIXED@poczta.pl  ", "Password123!")).getId());
     }
 
     @Test
     void shouldRejectCaseVariantDuplicateAtTheApiBoundary() throws Exception {
-        userRepository.saveAndFlush(new User("duplicate@example.com", "hash"));
+        userRepository.saveAndFlush(verified(new User("duplicate@poczta.pl", "hash")));
         mockMvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON)
-                        .content(registerJson("DUPLICATE@EXAMPLE.COM", "Password123!")))
+                        .content(registerJson("DUPLICATE@POCZTA.PL", "Password123!")))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("EMAIL_ALREADY_EXISTS"));
         assertEquals(1, userRepository.count());
     }
 
     @ParameterizedTest
-    @CsvSource({"36,201", "37,400"})
+    @CsvSource({"36,202", "37,400"})
     void shouldEnforceUtf8ByteLimitForBcrypt(int characters, int expectedStatus) throws Exception {
         String password = "ą".repeat(characters); // 72 and 74 bytes, both <= 72 characters.
         var response = mockMvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON)
-                        .characterEncoding("UTF-8").content(registerJson("bytes@example.com", password)))
+                        .characterEncoding("UTF-8").content(registerJson("bytes@poczta.pl", password)))
                 .andExpect(status().is(expectedStatus));
         if (expectedStatus == 400) {
             response.andExpect(jsonPath("$.code").value("INVALID_PASSWORD"));
             assertEquals(0, userRepository.count());
         } else {
             assertTrue(passwordEncoder.matches(password,
-                    userRepository.findByEmail("bytes@example.com").orElseThrow().getPasswordHash()));
+                    userRepository.findByEmail("bytes@poczta.pl").orElseThrow().getPasswordHash()));
         }
     }
 
     @ParameterizedTest
     @ValueSource(strings = {
             "{\"email\":\"\",\"password\":\"Password123!\"}",
-            "{\"email\":\"test@example.com\",\"password\":\"\"}",
+            "{\"email\":\"test@poczta.pl\",\"password\":\"\"}",
             "{}", "{\"email\":null,\"password\":null}"
     })
     void shouldRejectMissingOrBlankFieldsWithoutInsertingUsers(String json) throws Exception {
@@ -150,10 +167,10 @@ class AuthRegistrationIntegrationTest {
     @Test
     void shouldAcceptExactly72AsciiBytesAndReject73Characters() throws Exception {
         mockMvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON)
-                        .content(registerJson("boundary@example.com", "a".repeat(72))))
-                .andExpect(status().isCreated());
+                        .content(registerJson("boundary@poczta.pl", "a".repeat(72))))
+                .andExpect(status().isAccepted());
         mockMvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON)
-                        .content(registerJson("too-long@example.com", "a".repeat(73))))
+                        .content(registerJson("too-long@poczta.pl", "a".repeat(73))))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
         assertEquals(1, userRepository.count());
@@ -161,7 +178,7 @@ class AuthRegistrationIntegrationTest {
 
     @Test
     void shouldKeepAuthenticationStatelessAndDisableBasicAndFormLogin() throws Exception {
-        User saved = userRepository.saveAndFlush(new User("stateless@example.com", "hash"));
+        User saved = userRepository.saveAndFlush(new User("stateless@poczta.pl", "hash"));
         String token = jwtService.generateAccessToken(saved);
         var result = mockMvc.perform(get("/api/users/me").header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk()).andReturn();
@@ -177,7 +194,7 @@ class AuthRegistrationIntegrationTest {
 
     @Test
     void shouldRejectTokenForADeletedUser() throws Exception {
-        User saved = userRepository.saveAndFlush(new User("deleted@example.com", "hash"));
+        User saved = userRepository.saveAndFlush(new User("deleted@poczta.pl", "hash"));
         String token = jwtService.generateAccessToken(saved);
         userRepository.deleteById(saved.getId());
         mockMvc.perform(get("/api/users/me").header("Authorization", "Bearer " + token))
@@ -186,14 +203,47 @@ class AuthRegistrationIntegrationTest {
     }
 
     @Test
+    void shouldValidateAndPersistOnlyTheAuthenticatedUsersProfile() throws Exception {
+        User user = userRepository.saveAndFlush(new User("profile@poczta.pl", "hash"));
+        User other = userRepository.saveAndFlush(new User("other@poczta.pl", "hash"));
+        String authorization = "Bearer " + jwtService.generateAccessToken(user);
+        String details = """
+                {"firstName":"  Anna  ","lastName":"Kowalska","studentNumber":"001234"}
+                """;
+
+        mockMvc.perform(post("/api/users/me").contentType(MediaType.APPLICATION_JSON).content(details))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(post("/api/users/me").header("Authorization", authorization)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"firstName\":\" \",\"lastName\":\"Kowalska\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+        assertNull(userRepository.findById(user.getId()).orElseThrow().getFirstName());
+
+        mockMvc.perform(post("/api/users/me").header("Authorization", authorization)
+                        .contentType(MediaType.APPLICATION_JSON).content(details))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.email").value(user.getEmail()))
+                .andExpect(jsonPath("$.firstName").value("Anna"))
+                .andExpect(jsonPath("$.lastName").value("Kowalska"));
+        // The student number is not typed in: it comes only from a verified university address.
+        mockMvc.perform(get("/api/users/me").header("Authorization", authorization))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.studentNumber").isEmpty());
+        assertNull(userRepository.findById(user.getId()).orElseThrow().getStudentNumber());
+        assertNull(userRepository.findById(other.getId()).orElseThrow().getFirstName());
+    }
+
+    @Test
     void shouldIssueHs256WithPositiveConfiguredLifetime() {
-        User user = userRepository.saveAndFlush(new User("claims@example.com", "hash"));
+        User user = userRepository.saveAndFlush(new User("claims@poczta.pl", "hash"));
         Jwt jwt = jwtDecoder.decode(jwtService.generateAccessToken(user));
         assertEquals("HS256", jwt.getHeaders().get("alg"));
         assertEquals(user.getId().toString(), jwt.getSubject());
         assertEquals("https://codelobby.example", jwt.getIssuer().toString(), "Issuer contract specified in issue #43");
         assertNotNull(jwt.getIssuedAt());
-        assertEquals(Duration.ofMinutes(60), Duration.between(jwt.getIssuedAt(), jwt.getExpiresAt()));
+        // Short: the page gets new ones with the session cookie.
+        assertEquals(Duration.ofMinutes(15), Duration.between(jwt.getIssuedAt(), jwt.getExpiresAt()));
     }
 
     @BeforeEach
@@ -204,17 +254,16 @@ class AuthRegistrationIntegrationTest {
     @Test
     void shouldRegisterUserAndHashPassword() throws Exception {
 
-        String email = "USER." + UUID.randomUUID() + "@EXAMPLE.COM";
+        String email = "USER." + UUID.randomUUID() + "@POCZTA.PL";
         String normalizedEmail = email.toLowerCase(Locale.ROOT);
         String password = "MojeHaslo123!";
 
         mockMvc.perform(post("/api/auth/register")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(registerJson(email, password)))
-                .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.id").isNumber())
+                .andExpect(status().isAccepted())
                 .andExpect(jsonPath("$.email").value(normalizedEmail))
-                .andExpect(jsonPath("$.createdAt").exists())
+                .andExpect(jsonPath("$.resendAfterSeconds").value(60))
                 .andExpect(jsonPath("$.password").doesNotExist())
                 .andExpect(jsonPath("$.passwordHash").doesNotExist());
 
@@ -238,13 +287,15 @@ class AuthRegistrationIntegrationTest {
     @Test
     void shouldRejectDuplicateEmail() throws Exception {
 
-        String email = "duplicate@example.com";
+        String email = "duplicate@poczta.pl";
         String json = registerJson(email, "MojeHaslo123!");
 
         mockMvc.perform(post("/api/auth/register")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(json))
-                .andExpect(status().isCreated());
+                .andExpect(status().isAccepted())
+                .andDo(this::keepTicket);
+        confirm(email);
 
         mockMvc.perform(post("/api/auth/register")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -276,7 +327,7 @@ class AuthRegistrationIntegrationTest {
         mockMvc.perform(post("/api/auth/register")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(registerJson(
-                                "test@example.com",
+                                "test@poczta.pl",
                                 "123"
                         )))
                 .andExpect(status().isBadRequest())
@@ -303,14 +354,21 @@ class AuthRegistrationIntegrationTest {
     @Test
     void shouldLoginAndReturnValidJwt() throws Exception {
 
-        String email = "login@example.com";
+        String email = "login@poczta.pl";
         String password = "MojeHaslo123!";
 
-        // Rejestrujemy użytkownika.
+        // Rejestrujemy użytkownika: bez potwierdzenia adresu logowanie nie działa.
         mockMvc.perform(post("/api/auth/register")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(registerJson(email, password)))
-                .andExpect(status().isCreated());
+                .andExpect(status().isAccepted())
+                .andDo(this::keepTicket);
+        mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(registerJson(email, password)))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("EMAIL_NOT_VERIFIED"));
+        confirm(email);
 
         // Logujemy się.
         MvcResult result = mockMvc.perform(
@@ -355,12 +413,12 @@ class AuthRegistrationIntegrationTest {
     @Test
     void shouldRejectLoginWithWrongPassword() throws Exception {
 
-        String email = "wrong-password@example.com";
+        String email = "wrong-password@poczta.pl";
 
         mockMvc.perform(post("/api/auth/register")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(registerJson(email, "CorrectPassword123!")))
-                .andExpect(status().isCreated());
+                .andExpect(status().isAccepted());
 
         mockMvc.perform(post("/api/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -378,7 +436,7 @@ class AuthRegistrationIntegrationTest {
         mockMvc.perform(post("/api/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(registerJson(
-                                "unknown@example.com",
+                                "unknown@poczta.pl",
                                 "SomePassword123!"
                         )))
                 .andExpect(status().isUnauthorized())
@@ -389,13 +447,15 @@ class AuthRegistrationIntegrationTest {
     @Test
     void shouldReturnCurrentUserProfile() throws Exception {
 
-        String email = "profile@example.com";
+        String email = "profile@poczta.pl";
         String password = "MojeHaslo123!";
 
         mockMvc.perform(post("/api/auth/register")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(registerJson(email, password)))
-                .andExpect(status().isCreated());
+                .andExpect(status().isAccepted())
+                .andDo(this::keepTicket);
+        confirm(email);
 
         MvcResult loginResult = mockMvc.perform(
                 post("/api/auth/login")
@@ -475,6 +535,30 @@ class AuthRegistrationIntegrationTest {
 
 
 
+
+    private static User verified(User user) {
+        user.verifyEmail(Instant.now());
+        return user;
+    }
+
+    /** The newest registration's ticket, as its page would keep it. */
+    private String ticket;
+
+    private void keepTicket(MvcResult registered) throws Exception {
+        ticket = JsonPath.read(registered.getResponse().getContentAsString(), "$.ticket");
+    }
+
+    /** Types the code that went to the address. */
+    private void confirm(String email) throws Exception {
+        var mail = ArgumentCaptor.forClass(AccountMailer.Mail.class);
+        org.mockito.Mockito.verify(mailer, org.mockito.Mockito.atLeastOnce()).send(mail.capture());
+        String code = mail.getAllValues().reversed().stream()
+                .filter(sent -> sent.to().equals(email))
+                .findFirst().orElseThrow().link();
+        mockMvc.perform(post("/api/auth/email/code/verify").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"ticket\":\"" + ticket + "\",\"code\":\"" + code + "\"}"))
+                .andExpect(status().isOk());
+    }
 
     private String registerJson(String email, String password) {
         return """
