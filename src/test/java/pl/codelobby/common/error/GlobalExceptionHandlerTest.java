@@ -42,6 +42,15 @@ class GlobalExceptionHandlerTest {
     private MockMvc mockMvc;
 
     @ParameterizedTest
+    @CsvSource({"/test/number/abc", "/test/page?page=abc", "/test/page"})
+    void aParameterOfAWrongKindIsTheRequestsMistake(String path) throws Exception {
+        mockMvc.perform(get(path))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"))
+                .andExpect(jsonPath("$.message").value("A request parameter is missing or invalid"));
+    }
+
+    @ParameterizedTest
     @CsvSource({
             "not-found,404,USER_NOT_FOUND,User does not exist",
             "conflict,409,EMAIL_ALREADY_EXISTS,Email is already registered",
@@ -166,6 +175,14 @@ class GlobalExceptionHandlerTest {
         public void validate(
                 @Valid @RequestBody EmailRequest request
         ) {
+        }
+
+        @GetMapping("/test/number/{number}")
+        public void number(@PathVariable long number) {
+        }
+
+        @GetMapping("/test/page")
+        public void page(@RequestParam int page) {
         }
 
         @GetMapping("/test/not-found")
