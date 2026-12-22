@@ -36,6 +36,32 @@ public class TaskController {
                 .body(new CreateTaskResponse(taskId));
     }
 
+    @PutMapping("/{id}")
+    public CreateTaskResponse updateTask(
+            @PathVariable("id") Long taskId,
+            @AuthenticationPrincipal Jwt jwt,
+            @Valid @RequestBody CreateTaskRequest request
+    ) {
+        Long userId = getUserId(jwt);
+        taskService.updateTask(taskId, userId, request);
+
+        return new CreateTaskResponse(taskId);
+    }
+
+    /** A copy of one's own task under a title of its own ("… (kopia)"). */
+    @PostMapping("/{id}/duplicate")
+    @ResponseStatus(HttpStatus.CREATED)
+    public CreateTaskResponse duplicateTask(@PathVariable("id") Long taskId, @AuthenticationPrincipal Jwt jwt) {
+        return new CreateTaskResponse(taskService.duplicateTask(taskId, getUserId(jwt)));
+    }
+
+    /** Lobbies made with the task go on with their own copies of it. */
+    @DeleteMapping("/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void deleteTask(@PathVariable("id") Long taskId, @AuthenticationPrincipal Jwt jwt) {
+        taskService.deleteTask(taskId, getUserId(jwt));
+    }
+
     @GetMapping("/{id}/edit")
     public TaskEditResponse  getTaskForEdit(
             @PathVariable("id") Long taskId,
@@ -69,6 +95,7 @@ public class TaskController {
 
         var result = taskCatalogService.findMine(
                 authorId,
+                request.title(),
                 toPageable(request.page(), request.size())
         );
 

@@ -29,6 +29,7 @@ public class TaskCatalogService {
             Pageable pageable
     ) {
         return search(query, null, null, pageable);
+
     }
 
     public Page<TaskSummaryResponse> search(
@@ -98,7 +99,7 @@ public class TaskCatalogService {
             );
         }
 
-        Task task = taskRepository.findById(taskId)
+        Task task = taskRepository.findByIdAndDeletedAtIsNull(taskId)
                 .orElseThrow(() -> new ApiException(
                         HttpStatus.NOT_FOUND,
                         "TASK_NOT_FOUND",
@@ -128,8 +129,10 @@ public class TaskCatalogService {
 
     }
 
+    /** The author's tasks, newest first; title (optional) is a part of the title to look for. */
     public Page<TaskSummaryResponse> findMine(
             Long authorId,
+            String title,
             Pageable pageable
     ) {
         Sort sort = Sort.by(
@@ -146,11 +149,7 @@ public class TaskCatalogService {
                 )
                 : Pageable.unpaged(sort);
 
-        return taskRepository.findByTypeAndAuthor_Id(
-                        TaskType.CUSTOM,
-                        authorId,
-                        pagination
-                )
+        return taskRepository.findAll(TaskSpecifications.mine(authorId, title), pagination)
                 .map(this::toSummary);
     }
 }
