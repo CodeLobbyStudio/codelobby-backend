@@ -6,6 +6,7 @@ import jakarta.persistence.criteria.Order;
 import jakarta.persistence.criteria.Predicate;
 import org.springframework.data.jpa.domain.Specification;
 
+import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -14,6 +15,9 @@ import java.util.Locale;
 public final class TaskSpecifications {
 
     private static final float MIN_WORD_SIMILARITY = 0.4f;
+    /** Capitals too: a database with the C locale does not lower them. */
+    private static final String POLISH_LETTERS = "ąćęłńóśźżĄĆĘŁŃÓŚŹŻ";
+    private static final String PLAIN_LETTERS = "acelnoszzacelnoszz";
 
     private TaskSpecifications() {
     }
@@ -30,6 +34,7 @@ public final class TaskSpecifications {
             conditions.add(
                     cb.equal(root.get("type"), TaskType.OFFICIAL)
             );
+            conditions.add(cb.isNull(root.get("deletedAt")));
 
             if (query != null && !query.isBlank()) {
                 String normalizedQuery = query.strip()
@@ -151,6 +156,44 @@ public final class TaskSpecifications {
 
             return cb.and(conditions.toArray(Predicate[]::new));
         };
+    }
+
+    /**
+     * The author's own tasks, with a title only those containing it: whatever the case and Polish
+     * diacritics on either side ("zolw" finds "Żółw" and the other way round).
+     */
+    public static Specification<Task> mine(Long authorId, String title) {
+        return (root, criteriaQuery, cb) -> {
+            List<Predicate> conditions = new ArrayList<>();
+            conditions.add(cb.equal(root.get("type"), TaskType.CUSTOM));
+            conditions.add(cb.equal(root.get("author").get("id"), authorId));
+            conditions.add(cb.isNull(root.get("deletedAt")));
+
+            if (title != null && !title.isBlank()) {
+                // translate() is built into PostgreSQL: no extension (unaccent) is needed for nine letters.
+                var plainTitle = cb.function(
+                        "translate",
+                        String.class,
+                        cb.lower(root.<String>get("title")),
+                        cb.literal(POLISH_LETTERS),
+                        cb.literal(PLAIN_LETTERS)
+                );
+                conditions.add(cb.like(plainTitle, "%" + escapeLike(plain(title.strip())) + "%", '\\'));
+            }
+
+            return cb.and(conditions.toArray(Predicate[]::new));
+        };
+    }
+
+    /** What the database makes of a title in {@link #mine}: lower case, without Polish diacritics. */
+    private static String plain(String text) {
+        String lower = Normalizer.normalize(text, Normalizer.Form.NFC).toLowerCase(Locale.ROOT);
+        var plain = new StringBuilder(lower.length());
+        for (int index = 0; index < lower.length(); index++) {
+            int letter = POLISH_LETTERS.indexOf(lower.charAt(index));
+            plain.append(letter < 0 ? lower.charAt(index) : PLAIN_LETTERS.charAt(letter));
+        }
+        return plain.toString();
     }
 
     private static Expression<Integer> pointFor(

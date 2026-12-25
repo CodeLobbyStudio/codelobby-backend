@@ -3,6 +3,7 @@ package pl.codelobby.lobby.dto;
 import pl.codelobby.task.ProgrammingLanguage;
 import pl.codelobby.task.TaskFileType;
 
+import java.time.Instant;
 import java.util.List;
 
 public record LobbyWorkspaceResponse(
@@ -13,7 +14,12 @@ public record LobbyWorkspaceResponse(
         ProgrammingLanguage language,
         List<File> files,
         List<PublicTest> publicTests,
-        boolean canSubmit
+        boolean canRun,
+        boolean canSubmit,
+        long draftRevision,
+        Instant endsAt,
+        Instant serverNow,
+        int cpuLimitMs
 ) {
     public record File(String path, TaskFileType type, String content) {
     }

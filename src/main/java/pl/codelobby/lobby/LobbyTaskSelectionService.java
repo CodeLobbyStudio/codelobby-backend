@@ -73,7 +73,8 @@ public class LobbyTaskSelectionService {
 
         Map<Long, Task> tasksById = new HashMap<>();
         for (Task task : taskRepository.findAllById(taskIds)) {
-            tasksById.put(task.getId(), task);
+            // One its author deleted is unknown to new lobbies.
+            if (!task.isDeleted()) tasksById.put(task.getId(), task);
         }
 
         List<Task> selectedTasks = new ArrayList<>(taskIds.size());

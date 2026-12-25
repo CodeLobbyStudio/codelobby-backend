@@ -9,16 +9,20 @@ public record LobbyRunResponse(
         String taskVersionId,
         Result result
 ) {
+    /** {@code compileOutput}: what the compiler said about the participant's own files, if it refused them. */
     public record Result(Verdict status, int passedTests, int totalTests, List<Test> testResults,
-                         Double sandboxCpuTimeMs) {
+                         String compileOutput, Double sandboxCpuTimeMs) {
     }
 
+    /** {@code stdout} and {@code stderr}: what the program printed and threw in this case; null when not known. */
     public record Test(
             String testId,
             TestVerdict status,
             JsonNode input,
             JsonNode expectedOutput,
-            JsonNode actualOutput
+            JsonNode actualOutput,
+            String stdout,
+            String stderr
     ) {
     }
 
