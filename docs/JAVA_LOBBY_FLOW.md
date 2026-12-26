@@ -10,7 +10,7 @@
 ## Przejście w przeglądarce
 
 - Host wybiera **Utwórz lobby**, wpisuje nazwę i zostawia wstępnie wypełnione zadanie Java. Na potrzeby próby może ustawić limit 2 (host plus uczestnik) i czas 5 minut. Formularz zapisuje zadanie, a następnie lobby z tym zadaniem.
-- Uczestnik otwiera link do zaproszenia w drugim profilu przeglądarki, loguje się i wybiera **Dołącz**. Można też przepisać kod do formularza **Dołącz kodem**. Host widzi uczestnika w poczekalni i wybiera **Rozpocznij sesję**.
+- Uczestnik otwiera link do zaproszenia w drugim profilu przeglądarki, loguje się i wybiera **Dołącz**. Można też przepisać kod do formularza **Dołącz kodem**. Host widzi uczestnika w poczekalni i wybiera **Rozpocznij sesję**. Kto się spóźni, dołącza tym samym kodem do trwającej sesji i ma tyle czasu, ile zostało pozostałym.
 - Uczestnik otwiera zadanie. Starter z przykładu daje WRONG_ANSWER. Po zamianie ciała metody countVowels na return Helpers.count(text); Run daje ACCEPTED. Niepoprawny kod zwraca COMPILATION_ERROR.
 - Uczestnik wybiera **Oddaj rozwiązanie** i potwierdza wysłanie. Kod można oddać raz na zadanie. Po zapisaniu lobby pokazuje **Wysłane** i blokuje ponowne otwarcie zadania oraz Run.
 - Prowadzący widzi pod zadaniami tabelę postępu. Przy każdym uczestniku jest identyfikator sprzed znaku @ i status każdego zadania. Otwarcia są zapisywane od wprowadzenia tej funkcji. Wcześniej oddane rozwiązania są uwzględnione.
@@ -24,10 +24,16 @@ Wszystkie poniższe operacje wymagają JWT aplikacji. Szczegóły i workspace s�
 | Metoda | Ścieżka | Dane |
 | --- | --- | --- |
 | POST | /api/tasks | Przykładowe zadanie zawiera pełny JSON |
+| GET | /api/tasks/mine?title=&page=&size= | Zadania autora od najnowszych; `title` (opcjonalne) szuka fragmentu tytułu bez względu na wielkość liter i polskie znaki, a `%`, `_` i `\` traktuje dosłownie |
+| POST | /api/tasks/{id}/duplicate | Kopia własnego zadania ze wszystkim (pliki, testy, rozwiązania wzorcowe, trudność, tagi) pod tytułem „… (kopia)”, „… (kopia 2)”; odpowiedź 201 jak przy tworzeniu: `{"id": 12}` |
+| DELETE | /api/tasks/{id} | Autor usuwa zadanie (204). Znika z list i wyszukiwania, nie da się go otworzyć, edytować ani wybrać do lobby (404 `TASK_NOT_FOUND`); lobby utworzone wcześniej mają własne kopie i działają dalej |
 | POST | /api/lobbies | name, taskIds, allowedLanguages, maxParticipants, durationMinutes |
-| POST | /api/lobbies/join | code |
+| POST | /api/lobbies/join | code. Działa w poczekalni i w trakcie sesji (do endsAt), jeśli jest wolne miejsce; koniec sesji się nie zmienia. Po zakończeniu 409 `LOBBY_NOT_WAITING`, bez miejsc 409 `LOBBY_FULL` |
 | GET | /api/lobbies/{id} | Status, rola, członkowie, zadania i daty sesji. Tylko prowadzący otrzymuje identyfikatory uczestników i postęp |
 | POST | /api/lobbies/{id}/start | Gotowe lobby przechodzi do ACTIVE |
+| POST | /api/lobbies/{id}/extend | `{"minutes": 5}` (1–60). Prowadzący dodaje czas wszystkim w trwającej sesji: przesuwa się endsAt i rośnie durationMinutes. Cała sesja trwa najwyżej 240 minut (409 `LOBBY_TIME_LIMIT`), poza trwającą sesją 409 `LOBBY_NOT_ACTIVE` |
+| DELETE | /api/lobbies/{id} | Prowadzący usuwa lobby, którego jeszcze nie rozpoczął, razem z listą uczestników i kopiami zadań (204). Po starcie 409 `LOBBY_ALREADY_STARTED`. Otwarte strony dostają ostatnie zdarzenie i strumień się kończy, a kolejne żądania zwracają 404 |
+| DELETE | /api/lobbies/{id}/members/me | Uczestnik wychodzi z poczekalni i zwalnia miejsce (204); tym samym kodem może wrócić. Po starcie 409 `LOBBY_ALREADY_STARTED`, dla prowadzącego 409 `LOBBY_HOST_CANNOT_LEAVE` |
 | GET | /api/lobbies/{id}/tasks/{taskId}/workspace?language=JAVA | Opis, taskVersionId, pliki EDITABLE i READ_ONLY, publiczne testId |
 | POST | /api/lobbies/{id}/tasks/{taskId}/workspace?language=JAVA | Te same dane oraz rejestracja otwarcia zadania przez uczestnika |
 | POST | /api/lobbies/{id}/tasks/{taskId}/run | taskVersionId, language, files [{path,content}] z edytowalnymi zmianami |

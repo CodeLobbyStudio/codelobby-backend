@@ -13,7 +13,9 @@ solutions after the session.
 Workspace responses contain EDITABLE/READ_ONLY files and public test IDs. Both
 VISIBLE_TEST and HIDDEN_TEST source files stay on the services. The task author
 can read their own original files through the separate author-only edit endpoint.
-Lobby settings are fixed at creation: 2–20 members including the host, 5–120 minutes.
+A lobby is created with 2–20 members including the host and 5–120 minutes; the host may add
+time to a running session, up to 240 minutes in all. The join code also works while the
+session runs, as long as there is a free seat.
 
 Java is the only language supported through Run and Submit. The data model and
 lobby validation support independent language variants; available Judge0 compilers

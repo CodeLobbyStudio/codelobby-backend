@@ -15,7 +15,7 @@ Each backend instance applies these one-minute limits:
 | Login to one account | Remote peer and normalized email hash | 10 | 2 |
 | Run, Submit and public archive evaluation, combined | Signed JWT subject | 20 | 1 |
 | Join lobby | Signed JWT subject | 20 | 2 |
-| Other POST requests | Signed JWT subject | 60 | 4 |
+| Other POST and all DELETE requests | Signed JWT subject | 60 | 4 |
 | API reads | Signed JWT subject | 600 | 8 |
 
 Admission returns 429 with `RATE_LIMIT_EXCEEDED` and `Retry-After: 60`. A failed request
