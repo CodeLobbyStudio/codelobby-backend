@@ -56,6 +56,8 @@ class SubmissionGradeWorker {
     }
 }
 
+/** Off in a process that does one thing beside the server and exits (ShowLobby): it must not take work. */
 @Configuration(proxyBeanMethods = false)
+@ConditionalOnProperty(name = "app.workers.enabled", havingValue = "true", matchIfMissing = true)
 @EnableScheduling
 class SubmissionSchedulingConfiguration {}

@@ -45,11 +45,10 @@ class RunnerSubmissionClient {
             return job.sanitized(request);
         } catch (RestClientResponseException exception) {
             int status = exception.getStatusCode().value();
-            if (status == 429) {
-                int delay = 5;
-                try { delay = Integer.parseInt(exception.getResponseHeaders().getFirst("Retry-After")); }
-                catch (RuntimeException ignored) { /* Default backoff also handles a missing header. */ }
-                throw new Failure("RUNNER_BUSY", true, Math.clamp(delay, 1, 30));
+            if (status == 429 || status == 503) {
+                // Backpressure, not a failure: the lease is released and the job asked again later.
+                throw new Failure(status == 429 ? "RUNNER_BUSY" : "RUNNER_UNAVAILABLE", true,
+                        retryAfter(exception, 10, 30));
             }
             if (status >= 500) throw new Failure("RUNNER_UNAVAILABLE", true, 5);
             throw new Failure(switch (status) {
@@ -64,6 +63,18 @@ class RunnerSubmissionClient {
         } catch (RestClientException | IllegalArgumentException exception) {
             throw new Failure("RUNNER_INVALID_RESPONSE", false, 5);
         }
+    }
+
+    /** Retry-After in seconds (the Runner sends whole seconds), else the default, clamped. */
+    static int retryAfter(RestClientResponseException exception, int fallback, int maximum) {
+        int delay = fallback;
+        try {
+            var headers = exception.getResponseHeaders();
+            if (headers != null && headers.getFirst("Retry-After") != null) {
+                delay = Integer.parseInt(headers.getFirst("Retry-After").trim());
+            }
+        } catch (RuntimeException ignored) { /* Default backoff also handles an HTTP-date or garbage. */ }
+        return Math.clamp(delay, 1, maximum);
     }
 
     static final class Failure extends RuntimeException {

@@ -59,7 +59,7 @@ public class RunnerClient {
                 new Execution("JAVA_METHOD", tests.mainClass(), tests.method()),
                 tests.testIds().stream().map(Case::new).toList());
         var request = new RunEnvelope(requestId, run.taskVersionId(), "JAVA",
-                run.taskFiles(), run.files(), List.of(suite), new Limits(2000, 5000, 128_000_000));
+                run.taskFiles(), run.files(), List.of(suite), run.limits());
 
         RunReply reply;
         try {
@@ -72,7 +72,20 @@ public class RunnerClient {
                     .body(RunReply.class);
         } catch (RestClientResponseException exception) {
             int status = exception.getStatusCode().value();
-            if (status == 400 || status == 413 || status == 422) {
+            if (status == 429) {
+                throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "RUNNER_BUSY",
+                        "Runner admission is temporarily busy");
+            }
+            if (status == 413) {
+                // The files' own size was checked before: only the tests' data can be too much.
+                throw new ApiException(HttpStatus.UNPROCESSABLE_CONTENT, "TASK_TESTS_TOO_LARGE",
+                        "The tests hold more data than one suite may have");
+            }
+            if (status == 400 && exception.getResponseBodyAsString().contains("\"TESTS_BROKEN\"")) {
+                throw new ApiException(HttpStatus.UNPROCESSABLE_CONTENT, "TASK_TESTS_BROKEN",
+                        "The tests of this task fail by themselves");
+            }
+            if (status == 400 || status == 422) {
                 throw new ApiException(HttpStatus.UNPROCESSABLE_CONTENT, "RUN_INPUT_REJECTED",
                         "The task configuration or source files could not be run");
             }
@@ -105,18 +118,22 @@ public class RunnerClient {
         }
 
         var result = reply.result();
+        boolean discover = expectedTests.isEmpty();
         if (!"EXTERNAL_COMPARISON".equals(result.gradingIntegrity()) || result.status() == null || result.testResults() == null
-                || result.totalTests() != expectedTests.size()
-                || result.testResults().size() != expectedTests.size()
+                || result.totalTests() < 1 || result.totalTests() > 200
+                || (!discover && result.totalTests() != expectedTests.size())
+                || result.testResults().size() != result.totalTests()
                 || (result.sandboxCpuTimeMs() != null
                     && (!Double.isFinite(result.sandboxCpuTimeMs()) || result.sandboxCpuTimeMs() < 0))) {
             throw invalidReply();
         }
 
-        for (int index = 0; index < expectedTests.size(); index++) {
+        var ids = new HashSet<String>();
+        for (int index = 0; index < result.totalTests(); index++) {
             var test = result.testResults().get(index);
             if (test == null || !"PUBLIC".equals(test.visibility()) || test.status() == null
-                    || !expectedTests.get(index).equals(test.testId())) {
+                    || test.testId() == null || !test.testId().matches("[A-Za-z0-9][A-Za-z0-9._:-]{0,127}")
+                    || !ids.add(test.testId()) || (!discover && !expectedTests.get(index).equals(test.testId()))) {
                 throw invalidReply();
             }
         }
@@ -124,17 +141,23 @@ public class RunnerClient {
         long passed = result.testResults().stream()
                 .filter(test -> test.status() == LobbyRunResponse.TestVerdict.ACCEPTED).count();
         if (result.passedTests() != passed
-                || (result.status() == LobbyRunResponse.Verdict.ACCEPTED && passed != expectedTests.size())) {
+                || (result.status() == LobbyRunResponse.Verdict.ACCEPTED && passed != result.totalTests())) {
             throw invalidReply();
         }
 
         List<LobbyRunResponse.Test> tests = result.testResults().stream()
                 .map(test -> new LobbyRunResponse.Test(test.testId(), test.status(),
-                        test.input(), test.expectedOutput(), test.actualOutput()))
+                        test.input(), test.expectedOutput(), test.actualOutput(),
+                        bounded(test.stdout()), bounded(test.stderr())))
                 .toList();
         return new LobbyRunResponse(requestId, taskVersionId,
                 new LobbyRunResponse.Result(result.status(), result.passedTests(), result.totalTests(), tests,
-                        result.sandboxCpuTimeMs()));
+                        bounded(result.compileOutput()), result.sandboxCpuTimeMs()));
+    }
+
+    /** The runner cuts long texts itself; more than it ever sends is not shown at all. */
+    private static String bounded(String text) {
+        return text == null || text.length() > 20_000 ? null : text;
     }
 
     private ApiException timeout() {
@@ -153,7 +176,7 @@ public class RunnerClient {
     }
 
     record Run(String taskVersionId, List<SourceFile> taskFiles, List<LobbyRunRequest.File> files,
-               JavaPublicTests tests, String frozenSuite) {
+               JavaPublicTests tests, String frozenSuite, RunnerSubmission.Limits limits) {
         static Run prepare(String versionId, List<SourceFile> taskFiles, JavaPublicTests tests,
                            LobbyRunRequest request) {
             if (request.language() != ProgrammingLanguage.JAVA) {
@@ -181,11 +204,15 @@ public class RunnerClient {
             }
             WorkspaceEdits.validate(editablePaths, request.files(), false);
             WorkspaceEdits.validateEffectiveSize(taskFiles, request.files());
-            return new Run(versionId, taskFiles, request.files(), tests, null);
+            return new Run(versionId, taskFiles, request.files(), tests, null, RunnerSubmission.Limits.USUAL);
         }
 
         Run withFrozenSuite(String suite) {
-            return suite == null ? this : new Run(taskVersionId, taskFiles, files, tests, suite);
+            return suite == null ? this : new Run(taskVersionId, taskFiles, files, tests, suite, limits);
+        }
+
+        Run withLimits(RunnerSubmission.Limits other) {
+            return new Run(taskVersionId, taskFiles, files, tests, frozenSuite, other);
         }
     }
 
@@ -193,7 +220,8 @@ public class RunnerClient {
     }
 
     private record RunEnvelope(String requestId, String taskVersionId, String language, List<SourceFile> taskFiles,
-                               List<LobbyRunRequest.File> submissionFiles, List<Suite> testSuites, Limits limits) {
+                               List<LobbyRunRequest.File> submissionFiles, List<Suite> testSuites,
+                               RunnerSubmission.Limits limits) {
     }
 
     private record FrozenRun(RunEnvelope request, String suite) {}
@@ -208,20 +236,19 @@ public class RunnerClient {
     private record Case(String testId) {
     }
 
-    private record Limits(int cpuTimeMs, int wallTimeMs, long memoryLimitBytes) {
-    }
-
     @JsonIgnoreProperties(ignoreUnknown = true)
     private record RunReply(String requestId, String taskVersionId, RunnerResult result) {
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
     private record RunnerResult(LobbyRunResponse.Verdict status, int passedTests, int totalTests,
-                                List<RunnerTest> testResults, Double sandboxCpuTimeMs, String gradingIntegrity) {
+                                List<RunnerTest> testResults, String compileOutput, Double sandboxCpuTimeMs,
+                                String gradingIntegrity) {
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
     private record RunnerTest(String testId, String visibility, LobbyRunResponse.TestVerdict status,
-                              JsonNode input, JsonNode expectedOutput, JsonNode actualOutput) {
+                              JsonNode input, JsonNode expectedOutput, JsonNode actualOutput,
+                              String stdout, String stderr) {
     }
 }

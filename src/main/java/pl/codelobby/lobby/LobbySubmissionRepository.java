@@ -8,16 +8,20 @@ import pl.codelobby.lobby.dto.LobbySubmissionSummary;
 
 import java.util.List;
 import java.util.Optional;
-import java.util.Set;
 
 interface LobbySubmissionRepository extends JpaRepository<LobbySubmission, Long> {
     boolean existsByLobbyTaskAndUserId(LobbyTask task, Long userId);
 
     @Query("""
-            select s.lobbyTask.task.id from LobbySubmission s
+            select s.lobbyTask.task.id as taskId, s.id as submissionId from LobbySubmission s
             where s.lobbyTask.lobby.id = :lobbyId and s.userId = :userId
             """)
-    Set<Long> findSubmittedTaskIds(Long lobbyId, Long userId);
+    List<OwnSubmission> findOwnSubmissions(Long lobbyId, Long userId);
+
+    interface OwnSubmission {
+        Long getTaskId();
+        Long getSubmissionId();
+    }
 
     @Query("""
             select new pl.codelobby.lobby.dto.LobbySubmissionSummary(
@@ -26,6 +30,15 @@ interface LobbySubmissionRepository extends JpaRepository<LobbySubmission, Long>
             order by s.submittedAt desc, s.id desc
             """)
     List<LobbySubmissionSummary> summarize(Long lobbyId);
+
+    /** The solutions of one participant. */
+    @Query("""
+            select new pl.codelobby.lobby.dto.LobbySubmissionSummary(
+                s.id, s.userId, s.lobbyTask.task.id, s.lobbyTask.titleSnapshot, s.submittedAt)
+            from LobbySubmission s where s.lobbyTask.lobby.id = :lobbyId and s.userId = :userId
+            order by s.submittedAt desc, s.id desc
+            """)
+    List<LobbySubmissionSummary> summarizeOwn(Long lobbyId, Long userId);
 
     Optional<LobbySubmission> findByIdAndLobbyTask_Lobby_Id(Long submissionId, Long lobbyId);
 

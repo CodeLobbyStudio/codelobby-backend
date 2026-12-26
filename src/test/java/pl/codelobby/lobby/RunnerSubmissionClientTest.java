@@ -59,6 +59,15 @@ class RunnerSubmissionClientTest {
         assertEquals(SubmissionGrade.State.FINISHED, grade.state());
         assertEquals(new SubmissionGrade.Counts(1, 1), grade.result().hiddenTests());
         assertEquals("SUCCEEDED", grade.result().benchmark().state());
+        // Test by test: the public test keeps its input and outputs, the hidden one only its result.
+        var tests = grade.result().tests();
+        assertEquals(List.of("p1", "h1"), tests.stream().map(SubmissionGrade.Case::testId).toList());
+        assertFalse(tests.get(0).hidden());
+        assertEquals("[1, 2]", tests.get(0).input().asString());
+        assertEquals("3", tests.get(0).expectedOutput().toString());
+        assertTrue(tests.get(1).hidden());
+        assertNull(tests.get(1).input());
+        assertNull(tests.get(1).actualOutput());
         String exposed = JsonMapper.builder().build().writeValueAsString(grade);
         assertFalse(exposed.contains("SECRET"));
         assertFalse(exposed.contains("stderr"));
@@ -105,6 +114,11 @@ class RunnerSubmissionClientTest {
         var busy = assertThrows(RunnerSubmissionClient.Failure.class, () -> client.exchange(request, false));
         assertTrue(busy.retryable);
         assertEquals(12, busy.retrySeconds);
+        status = 503;
+        var unavailable = assertThrows(RunnerSubmissionClient.Failure.class, () -> client.exchange(request, false));
+        assertTrue(unavailable.retryable, "A busy Runner is backpressure, not a failed grade");
+        assertEquals("RUNNER_UNAVAILABLE", unavailable.code);
+        assertEquals(12, unavailable.retrySeconds);
         status = 404;
         var lost = assertThrows(RunnerSubmissionClient.Failure.class, () -> client.exchange(request, true));
         assertEquals("RUNNER_JOB_LOST", lost.code);
@@ -128,12 +142,25 @@ class RunnerSubmissionClientTest {
         assertEquals("RUNNER_EXECUTION_FAILED", grade.error().code());
     }
 
+    @Test
+    void namesTestsThatHoldTooMuchDataSoThatTheirAuthorCanMendThem() {
+        body = """
+                {"submissionId":"saved-id","taskVersionId":"task-v1","contractVersion":"1.0.0-draft.2",
+                 "state":"FAILED","createdAt":"2026-11-28T10:00:00Z","result":null,
+                 "error":{"code":"PAYLOAD_TOO_LARGE","message":"Invalid evaluation request.","retryable":false}}
+                """;
+        var error = client.exchange(request, true).error();
+        assertEquals("TASK_TESTS_TOO_LARGE", error.code());
+        assertFalse(error.retryable());
+    }
+
     private String finished() {
         return """
                 {"submissionId":"saved-id","taskVersionId":"task-v1","contractVersion":"1.0.0-draft.2",
                  "state":"FINISHED","createdAt":"2026-11-28T10:00:00Z","error":null,"result":{
                   "gradingIntegrity":"EXTERNAL_COMPARISON","status":"ACCEPTED","passedTests":2,"totalTests":2,"sandboxCpuTimeMs":10,"sandboxPeakMemoryBytes":100,
-                  "testResults":[{"testId":"p1","suiteId":"public-suite","visibility":"PUBLIC","status":"ACCEPTED"},
+                  "testResults":[{"testId":"p1","suiteId":"public-suite","visibility":"PUBLIC","status":"ACCEPTED",
+                     "input":"[1, 2]","expectedOutput":3,"actualOutput":3},
                     {"testId":"h1","suiteId":"hidden-suite","visibility":"HIDDEN","status":"ACCEPTED",
                      "input":"SECRET input","actualOutput":"SECRET output","stderr":"SECRET diagnostic"}],
                   "compileOutput":"SECRET compiler","benchmark":{"state":"SUCCEEDED","metrics":{"runtimeMs":10,"sandboxCpuTimeMs":9,"peakMemoryBytes":100}}
